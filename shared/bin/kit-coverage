@@ -57,6 +57,7 @@ import sys
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import kit_arch as ka  # noqa: E402
+import kit_width  # noqa: E402
 import kit_day  # noqa: E402
 import kit_ledger  # noqa: E402
 import kit_save  # noqa: E402
@@ -193,7 +194,8 @@ def read_zt(proj):
         if h[:2] == ["field", "value"]:
             for r in t["rows"]:
                 if r[0].lower().startswith("target stage") and usable(r[1]):
-                    target = ZT_STAGES.get(r[1].strip().lower().split()[0])
+                    m = re.search(r"\b(" + "|".join(ZT_STAGES) + r")\b", r[1].lower())      # "Stage 2 (Advanced)"; the first of two
+                    target = ZT_STAGES[m.group(1)] if m else None
             continue
         a, s = colx(h, r"^area|^pillar|capabilit"), colx(h, r"^stage|^level|^rating|maturity")
         if a is None or s is None:
@@ -855,6 +857,8 @@ def trend(root, only, months, hist):
     for proj in projects:
         points = {}                       # month -> (date, counts, source)
         for mo, c in (hist.get("sbd", {}).get(proj.name) or {}).items():
+            if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", mo):           # typed by hand, and no month: passed over
+                continue
             points[mo] = (dt.date.fromisoformat(mo + "-01"), c, "history")
         for p in sbd_notes(proj):
             c = sbd_table(p)
@@ -951,7 +955,7 @@ def main(argv):
         return 0
     data = to_json(res)
     md = render_md(res)
-    print(json.dumps(data, indent=2) if a.json else md, end="\n" if a.json else "")
+    print(json.dumps(data, indent=2) if a.json else "\n".join(kit_width.fit([md])), end="\n" if a.json else "")
     if a.write:
         out = ka.expand(a.out) if a.out else ka.KIT / "briefs"
         out.mkdir(parents=True, exist_ok=True)

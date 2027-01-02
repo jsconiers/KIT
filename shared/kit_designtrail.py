@@ -230,7 +230,9 @@ def cmd_field(argv):
                         note = " (a comment)" if re.match(r"\s*(?:--|//|#|/\*|\*|<!--)", ln) else ""
                         users.append({"file": f, "kind": "query or report", "as": shown[k], "what": f"line {n}{note}: \"{kd.clip(' '.join(ln.split()), 120)}\""})
         except (desk.Fail, OSError, ValueError, zipfile.BadZipFile, KeyError) as e:
-            unread.append(f"{f.name} ({e})" if isinstance(e, desk.Fail) else f.name)
+            why = str(e) if isinstance(e, desk.Fail) else (e.strerror or "it can't be opened") if isinstance(e, OSError) else "not plain text" if end not in ad.READS + (".json", ".csv", ".tsv", ".xlsx") \
+                else "it doesn't read as what its name says"
+            unread.append(f"{f.name} ({why})")
     try:
         held = desk.load(ad.store("consumers"), "kit-interface", {"rows": []})["rows"]
     except desk.Fail:

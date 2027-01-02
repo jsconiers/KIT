@@ -270,11 +270,13 @@ def cmd_tabletop(argv):
     n, seed = desk.number(desk.opt(argv, "--surprises", "4"), "--surprises", 1, len(SURPRISES), True), desk.opt(argv, "--seed")
     if len(argv) != 1:
         raise desk.Fail(f"{PROG} tabletop RUNBOOK|GDS [--surprises 4] [--seed N]")
+    if seed and not re.fullmatch(r"-?[0-9]+", seed):
+        raise desk.Fail(f"--seed is a whole number, not {seed!r}: the same one makes the same exercise again")
     f = pathlib.Path(argv[0]).expanduser()
     blocks = ad.read(f)
     steps, text = steps_of(step_lines(f)), " ".join(b.text for b in blocks).lower()
     goal = [s for b in blocks for s in doc.sentences(b.text) if re.search(r"(?i)\b(?:rto|rpo|recovery (?:time|point) objective)\b", s) and re.search(r"\d", s)][:2]
-    rnd = random.Random(int(seed) if seed and seed.lstrip("-").isdigit() else f"{f.name}{kd.today().isoformat()}")
+    rnd = random.Random(int(seed) if seed else f"{f.name}{kd.today().isoformat()}")
     order = list(SURPRISES)
     rnd.shuffle(order)
     fits = lambda s: sum(w in text for w in re.findall(r"[a-z]{6,}", s[0].lower()))  # noqa: E731
@@ -309,7 +311,8 @@ def stamp(text, near=None):
     if m:
         base = near or kd.now()
         t = base.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
-        return t + DAY if near and t < near - dt.timedelta(hours=12) else t
+        half = dt.timedelta(hours=12)             # the nearest one: 23:50 after a step that ended at 00:10 is the night before (1.10.2)
+        return t + DAY if near and t < near - half else t - DAY if near and t > near + half else t
     try:
         return dt.datetime.fromisoformat(s.replace("T", " "))
     except ValueError:

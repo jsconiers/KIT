@@ -1,4 +1,4 @@
-"""kit_textdo: kit-textback's third part (1.9.13): doing what a text asked.
+"""kit_textdo: kit-textback's third part (1.9.13): doing what a text asked. What its words ask for is read in kit_textwords (1.10.2).
 
   handle(text, ctx)    the reply to one text, or None when it isn't for Kit
   context(cfg)         what a command and a plug-in are handed: the settings, run, tool, propose, log, Kit's folder, the plug-ins, and ACTIONS
@@ -29,6 +29,7 @@ import kit_textbase as base
 import kit_textin as textin
 import kit_textout as textout
 import kit_textrules as textrules
+import kit_textwords as textwords
 
 def mark_context(lines):
     """The context lines for a question, with the calendar's event titles (the organizers' words, so outside text)
@@ -48,14 +49,18 @@ def today_lines(day, ctx):
     else:
         lines.append("Calendar: couldn't read it" if events is None else "Calendar: nothing")
     due = todo_due(day, "text")
-    if due:
+    if due is None:
+        lines.append("Due: couldn't read your to-do list")
+    elif due:
         lines.append("Due: " + "; ".join(due))
     rc, out, _ = base.run(base.tool("kit-dates") + ["--json", "--days", "1" if day == kit_day.today() else "2"])
     try:
-        dates = [d for d in json.loads(out) if d["date"] == day.isoformat()] if rc == 0 else []
-    except (ValueError, KeyError):
-        dates = []
-    if dates:
+        dates = [d for d in json.loads(out) if d["date"] == day.isoformat()] if rc == 0 else None
+    except (ValueError, KeyError, TypeError):
+        dates = None
+    if dates is None:
+        lines.append("Dates: couldn't read them")
+    elif dates:
         lines.append("Dates: " + "; ".join(d["label"] + (f" ({d['action']})" if d.get("action") else "")
                                             for d in dates))
     for plugin in ctx.get("plugins", []):
@@ -71,9 +76,12 @@ def today_lines(day, ctx):
 def owner_items(seen="off", keep=False):
     """the owner's open items as `todo` lists them: (number, text, overdue_or_today_flag). SEEN "text" when the list is about to be texted:
     the numbers of that text are then what a later "kit done 3" means, whatever the list has become, and whatever was read at the keyboard
-    meanwhile (1.9.7). Read for anything else, it leaves what you saw alone."""
+    meanwhile (1.9.7). Read for anything else, it leaves what you saw alone. None when the list couldn't be read, which isn't an empty one (1.10.2)."""
     who = kit_shown.NOBODY if base.DRY else base.SHOWING       # put by until the text has gone; a test's list was never shown (1.10.0, R05)
     rc, out, _ = base.run(base.tool("todo"), env=dict(os.environ, PATH=base.PATH, KIT_SHOWN=seen, KIT_SHOWN_KEEP="1" if keep else "0", KIT_SHOWN_FOR=who))
+    if rc != 0:
+        base.log(f"the to-do list couldn't be read (todo ended with {rc})")
+        return None
     items, section = [], None
     for line in out.splitlines():
         m = re.match(r"^(\S.*) \((\d+)\)$", line)
@@ -95,9 +103,11 @@ def short_item(text):
 def todo_due(day, seen="off"):
     """The to-dos due by DAY. SEEN "text" when they're about to be texted (1.9.10, W29): each then goes under the number it had in the
     list you were last texted, which is the one "kit done 2" goes by, and one added since takes the next number. They were the
-    list's places at that moment, while "done" went by the older text."""
-    out = []
-    for n, text in owner_items(seen, keep=seen != "off"):
+    list's places at that moment, while "done" went by the older text. None when the list couldn't be read."""
+    out, items = [], owner_items(seen, keep=seen != "off")
+    if items is None:
+        return None
+    for n, text in items:
         m = re.search(r"due (\d{2}-\w{3}-\d{4})", text)
         if not m:
             continue
@@ -137,6 +147,8 @@ def cmd_tomorrow(args, ctx):
 
 def cmd_todos(args, ctx):
     items = owner_items("text")
+    if items is None:
+        return "I couldn't read your to-do list just now, so I can't say what's on it."
     if not items:
         return "Your list is empty."
     shown = [f"{n}. {short_item(t)}" for n, t in items[:10]]
@@ -145,26 +157,20 @@ def cmd_todos(args, ctx):
 
 
 def cmd_todo(args, ctx):
-    words = [w for w in args if w]
-    if words and words[0].lower() in ("me", "to") and len(words) > 1:
-        words = words[1:]
-    if words and words[0].lower() == "to":
-        words = words[1:]
-    force = bool(words) and words[0].lower() == "force"   # "kit todo force ...": add even if it looks like a duplicate
-    if force:
-        words = words[1:]
-    if not words:
+    asked = textwords.todo(args)
+    if not asked:
         return "What should I add? Like: kit todo call the bank fri"
-    rc, out, err = base.run(base.tool("todo") + (["--force"] if force else []) + words)
+    words = asked["words"]
+    rc, out, err = base.run(base.tool("todo") + (["--force"] if asked["force"] else []) + words)
     if rc != 0 and "Not added: it matches" in (err or ""):
         return err.splitlines()[0] + ". To add it anyway, text: kit todo force " + " ".join(words)
     return out or err or "Couldn't add it."
 
 
 def cmd_done(args, ctx):
-    if not args or not args[0].isdigit():
+    n = textwords.done(args)
+    if n is None:
         return "Which number? Text kit todos for the numbers, then: kit done 3"
-    n = int(args[0])
     if textout.unsure_list(ctx.get("state") or {}):
         return "I texted you a list a little while ago and can't tell whether it arrived, so I don't know which list that number is from. Nothing was checked off. Text kit todos, then the number from that list."
     rc, out, err = base.run(base.tool("todo") + ["done", str(n)], env=dict(os.environ, PATH=base.PATH, KIT_SHOWN="text"))      # by the list that was texted, not by where things stand now
@@ -194,29 +200,19 @@ def cmd_brief(args, ctx):
 
 
 def cmd_dates(args, ctx):
-    days = args[0] if args and args[0].isdigit() else "30"
-    rc, out, err = base.run(base.tool("kit-dates") + ["--days", days])
+    rc, out, err = base.run(base.tool("kit-dates") + ["--days", textwords.days(args, "30")])
     return out or err or "No dates yet."
-DATE_ACTIONS = {"card", "call", "gift", "note"}
 
 
 def cmd_date(args, ctx):
     """kit date Blake 11-14 birthday card | kit date Sam Rivera 2021-03-01 work anniversary note"""
-    if args and args[0].lower() in ("add", "new"):
-        args = args[1:]
-    idx = next((i for i, a in enumerate(args) if re.fullmatch(
-        r"\d{1,2}[-/]\d{1,2}|\d{4}-\d{2}-\d{2}|\d{1,2}-[A-Za-z]{3}(-\d{4})?|\d{1,2}/\d{1,2}/\d{4}", a)), None)
-    if not idx:
+    asked = textwords.date(args)
+    if not asked:
         return "Like: kit date Blake 11-14 birthday card (add the year, 1990-11-14, for the age)."
-    name, rest = " ".join(args[:idx]), [a.lower() for a in args[idx + 1:]]
-    action = next((a for a in rest if a in DATE_ACTIONS), None)
-    work = "work" in rest
-    what = " ".join(a for a in rest if a not in DATE_ACTIONS and not (a == "work" and "anniversary" not in rest))
-    what = what or "birthday"
-    cmd = base.tool("kit-dates") + ["add", name, args[idx], "--what", what]
-    if action:
-        cmd += ["--action", action]
-    if work or "work" in what:
+    cmd = base.tool("kit-dates") + ["add", asked["name"], asked["on"], "--what", asked["what"]]
+    if asked["action"]:
+        cmd += ["--action", asked["action"]]
+    if asked["work"]:
         cmd += ["--work"]
     rc, out, err = base.run(cmd)
     return out or err
@@ -224,26 +220,18 @@ def cmd_date(args, ctx):
 
 def cmd_touch(args, ctx):
     """kit touch: who's due a call | kit touch add Sam every 30 | kit touch snooze Sam 14"""
-    words = list(args)
-    sub = words[0].lower() if words else ""
-    if sub in ("add", "track", "follow"):
-        rest = words[1:]
-        cmd = base.tool("kit-touch") + ["add"]
-        for i, w in enumerate(rest):
-            if w.lower() == "every" and i + 1 < len(rest):
-                cmd += ["--every", re.sub(r"\D", "", rest[i + 1]) or "30"]
-                rest = rest[:i] + rest[i + 2:]
-                break
-        rc, out, err = base.run(cmd + rest)
+    asked = textwords.touch(args)
+    if asked["do"] == "add":
+        rc, out, err = base.run(base.tool("kit-touch") + ["add"] + (["--every", asked["every"]] if asked["every"] else []) + asked["words"])
         return (out or err).replace("kit-touch: ", "")
-    if sub in ("snooze", "later"):
-        rc, out, err = base.run(base.tool("kit-touch") + ["snooze"] + words[1:])
+    if asked["do"] == "snooze":
+        rc, out, err = base.run(base.tool("kit-touch") + ["snooze"] + asked["words"])
         return (out or err).replace("kit-touch: ", "")
     rc, out, err = base.run(base.tool("kit-touch"))
     lines = [l for l in out.splitlines() if "[work]" not in l]          # work contacts stay out of texts
     due = [l for l in lines if l.split(" ", 1)[0] in ("OVERDUE", "DUE", "NEW", "SOON")]
     if not due:
-        return (" ".join(l for l in lines if l not in due) or err or "Everyone's in touch.").replace("kit-touch: ", "")
+        return (" ".join(l for l in lines if l not in due) or err or ("Everyone's in touch." if rc == 0 else "I couldn't read who's due a call.")).replace("kit-touch: ", "")
     return "\n".join(" ".join(l.split()) for l in due[:10]) + "\nWhen you do: kit talked to NAME [yesterday]"
 
 
@@ -278,16 +266,18 @@ def cmd_renewals(args, ctx):
 
 
 def cmd_renew(args, ctx):
-    if len(args) < 2:
+    asked = textwords.renew(args)
+    if not asked:
         return "Like: kit renew passport 05/12/2031"
-    rc, out, err = base.run(base.tool("kit-expiry") + ["set"] + args)
+    rc, out, err = base.run(base.tool("kit-expiry") + ["set"] + asked)
     return out or err
 
 
 def cmd_renewed(args, ctx):
-    if not args:
+    asked = textwords.renewed(args)
+    if not asked:
         return "Like: kit renewed car registration"
-    rc, out, err = base.run(base.tool("kit-expiry") + ["renewed"] + args)
+    rc, out, err = base.run(base.tool("kit-expiry") + ["renewed"] + asked)
     return out or err
 
 
@@ -394,21 +384,10 @@ def show_hits(data, head, offset=0):
 def cmd_find(args, ctx):
     """kit find grace in sermons | kit find "living water" | kit find more"""
     st = ctx.setdefault("state", {})
-    if args and args[0].lower() == "more" and len(args) == 1:
-        last = st.get("last_find")
-        if not last:
-            return "Find what? Like: kit find prodigal son in sermons"
-        q, offset = last["args"], last["offset"] + 5
-    else:
-        words = list(args)
-        q = []
-        if len(words) >= 3 and words[-2].lower() == "in":
-            q += ["--in", words[-1].lower()]
-            words = words[:-2]
-        if not words:
-            return "Find what? Like: kit find prodigal son in sermons"
-        q = [" ".join(words)] + q
-        offset = 0
+    asked, last = textwords.find(args), st.get("last_find")
+    if not asked or asked["more"] and not last:
+        return "Find what? Like: kit find prodigal son in sermons"
+    q, offset = (last["args"], last["offset"] + 5) if asked["more"] else (asked["query"], 0)
     data, err = library(["search", *q, "--json", "--limit", "5", "--offset", str(offset)])
     if err:
         return f"I couldn't search the library: {err}."
@@ -435,9 +414,10 @@ def cmd_send(args, ctx):
     """kit send 2: the document numbered 2 in your last find (or sermons) list, to your phone, once you
     confirm with the code ("kit yes CODE"), like any other change that leaves the Mac."""
     st = ctx.setdefault("state", {})
-    if not args or not args[0].isdigit():
+    n = textwords.number(args)
+    if n is None:
         return "Which one? Text kit find <words> first, then: kit send 2"
-    ident = (st.get("last_ids") or {}).get(args[0])
+    ident = (st.get("last_ids") or {}).get(n)
     if not ident:
         return "I don't have that number from your last search. Text kit find <words> first."
     data, err = library(["show", str(ident), "--json"])
@@ -466,10 +446,9 @@ def do_library_send(a, extra, ctx):
 
 def cmd_sermons(args, ctx):
     """kit sermons on Luke 15 | kit sermons John 3:16 | kit sermons grace"""
-    words = [w for w in args if w.lower() not in ("on", "about", "from")]
-    if not words:
+    text = textwords.sermons(args)
+    if not text:
         return "Like: kit sermons on Luke 15"
-    text = " ".join(words)
     data, err = library(["search", "--ref", text, "--in", "sermons", "--json", "--limit", "6"])
     head = f"Your sermons on {text}:"
     if err and "not a Bible reference" in err:
@@ -488,7 +467,7 @@ def short_sender(s):
 
 
 def cmd_mail(args, ctx):
-    hours = args[0] if args and args[0].isdigit() else "24"
+    hours = textwords.days(args, "24")
     rc, out, err = base.run(["kitmail", "inbox", "--unread", "--hours", hours, "--limit", "15"], timeout=200)
     try:
         msgs = json.loads(out) if rc == 0 and out else None
@@ -505,15 +484,16 @@ def cmd_mail(args, ctx):
 
 def cmd_approve(args, ctx):
     """kit approve CODE 1,3: the work list's (or brief's) phone approval, as in Kit Inbox."""
-    if len(args) < 2:
+    asked = textwords.approve(args)
+    if not asked:
         return "Like: kit approve K7QD2M 1,3 (the code is at the end of the work list)."
     try:
         import kit_inbox
     except ImportError:
         return "Approvals aren't set up here."
     if base.DRY:
-        return "(test: would approve " + " ".join(args) + "; nothing was approved)"
-    ok, msg = kit_inbox.handle_approval("approve " + " ".join(args), kit=base.KIT)
+        return "(test: would approve " + " ".join(asked) + "; nothing was approved)"
+    ok, msg = kit_inbox.handle_approval("approve " + " ".join(asked), kit=base.KIT)
     return ("Done: " if ok else "Not approved: ") + msg + (". I'll act on it in the next session with you." if ok else ".")
 
 
@@ -558,7 +538,7 @@ def when_text(date, start=None, end=None, all_day=False):
 
 def cmd_event(args, ctx):
     """kit event Lunch with Mike Friday 12:30 at Olive Garden"""
-    text = " ".join(args).strip()
+    text = textwords.sentence(args)
     if not text:
         return "Like: kit event Lunch with Mike Friday 12:30 at Olive Garden"
     cals = kit_calendars()
@@ -577,25 +557,12 @@ def cmd_event(args, ctx):
     ev = claude_json(prompt, ctx)
     if not ev or ev.get("error"):
         return f"I couldn't make an event from that{(': ' + ev['error']) if ev and ev.get('error') else ''}."
-    try:
-        dt.date.fromisoformat(ev["date"])
-        all_day = bool(ev.get("all_day")) or not ev.get("start")
-        start = None if all_day else dt.datetime.strptime(ev["start"], "%H:%M").strftime("%H:%M")
-        end = None
-        if start:
-            end = ev.get("end") or (dt.datetime.strptime(start, "%H:%M") + dt.timedelta(hours=1)).strftime("%H:%M")
-            end = dt.datetime.strptime(end, "%H:%M").strftime("%H:%M")
-            if end <= start:
-                return "The event would end before it starts; text it again with the times."
-    except (KeyError, ValueError, TypeError):
-        return "I couldn't work out the date and time; text it again, like: kit event Dentist Tue 3pm"
-    cal = cals.get(str(ev.get("calendar", "")).lower()) or list(cals.values())[0]
-    title = re.sub(r"\s+", " ", str(ev.get("title") or "")).strip()[:120] or "Event"
-    loc = str(ev.get("location") or "").strip()[:120]
-    args_ = {"title": title, "date": ev["date"], "start": start, "end": end, "all_day": all_day, "cal": cal,
-             "location": loc, "notes": str(ev.get("notes") or "")[:300]}
-    return textrules.propose("calendar-add", args_, f"Add to {cal.split('|')[0]}: {title}, {when_text(ev['date'], start, end, all_day)}"
-                   + (f", at {loc}" if loc else "") + "? (No invitations go out.)")
+    asked, why = textwords.event(ev, cals)
+    if not asked:
+        return ("The event would end before it starts; text it again with the times." if why == "backwards" else
+                "I couldn't work out the date and time; text it again, like: kit event Dentist Tue 3pm")
+    return textrules.propose("calendar-add", asked, f"Add to {asked['cal'].split('|')[0]}: {asked['title']}, {when_text(asked['date'], asked['start'], asked['end'], asked['all_day'])}"
+                   + (f", at {asked['location']}" if asked["location"] else "") + "? (No invitations go out.)")
 
 
 def do_calendar_add(a, extra, ctx):
@@ -617,7 +584,7 @@ def do_calendar_add(a, extra, ctx):
 
 def cmd_move(args, ctx):
     """kit move dinner with Sam to Saturday 8pm"""
-    text = " ".join(args).strip()
+    text = textwords.sentence(args)
     if not text:
         return "Like: kit move dinner with Sam to Saturday 8pm"
     cals = kit_calendars()
@@ -641,15 +608,10 @@ def cmd_move(args, ctx):
     mv = claude_json(prompt, ctx)
     if not mv or mv.get("error"):
         return f"I couldn't tell which event or when{(': ' + mv['error']) if mv and mv.get('error') else ''}."
-    ev = next((e for e in allowed if e["id"] == mv.get("id")), None)
-    try:
-        dt.date.fromisoformat(mv["date"])
-        start = dt.datetime.strptime(mv["start"], "%H:%M").strftime("%H:%M")
-        end = dt.datetime.strptime(mv["end"], "%H:%M").strftime("%H:%M") if mv.get("end") else None
-    except (KeyError, ValueError, TypeError):
-        ev = None
-    if not ev:
+    asked = textwords.move(mv, allowed)
+    if not asked:
         return "I couldn't tell which event or when. Try: kit move <event> to <day> <time>"
+    ev, start, end = asked
     old = when_text(ev["start"][:10], None if ev.get("all_day") else ev["start"][11:16])
     return textrules.propose("calendar-move", {"id": ev["id"], "title": ev.get("title", ""), "date": mv["date"],
                                      "start": start, "end": end},
@@ -665,12 +627,11 @@ def do_calendar_move(a, extra, ctx):
     if not did:
         return f"Calendar said no: {did.said}" if did.state == "refused" else f"{a['title']}: {did.said}."
     return f"Moved {a['title']} to {when_text(a['date'], a['start'], a.get('end'))}."
-EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
 
 
 def cmd_draft(args, ctx):
     """kit draft to mike@example.com: thank him for the visit and ask about the board meeting"""
-    text = " ".join(args).strip()
+    text = textwords.sentence(args)
     if not text:
         return "Like: kit draft to mike@example.com thanking him for the visit"
     prompt = (
@@ -684,16 +645,14 @@ def cmd_draft(args, ctx):
     if not d or d.get("error"):
         return ("I couldn't draft that" + (f": {d['error']}" if d and d.get("error") else "")
                 + ". Include the email address, like: kit draft to name@example.com about ...")
-    to = [t for t in (d.get("to") or []) if isinstance(t, str) and EMAIL.fullmatch(t.strip())][:3]
-    if not to:
+    asked = textwords.draft(d)
+    if not asked["to"]:
         return "Who should it go to? Include the email address: kit draft to name@example.com about ..."
-    subject = str(d.get("subject") or "").strip()[:140]
-    body = str(d.get("body") or "").strip()[:6000]
-    if not body:
+    if not asked["body"]:
         return "I couldn't draft that; try again with a little more about what to say."
-    preview = re.sub(r"\s+", " ", body)[:140]
-    return textrules.propose("mail-draft", {"to": to, "subject": subject, "body": body},
-                   f"Draft to {', '.join(to)}, \"{subject}\": {preview}... It opens in Mail on the Mac for you to "
+    preview = re.sub(r"\s+", " ", asked["body"])[:140]
+    return textrules.propose("mail-draft", asked,
+                   f"Draft to {', '.join(asked['to'])}, \"{asked['subject']}\": {preview}... It opens in Mail on the Mac for you to "
                    "review and send; I never send it.")
 
 
@@ -793,6 +752,8 @@ def ask(question, ctx):
         rc, out, _ = base.run([sys.executable, str(cost), "check", "--mode", "textback"], timeout=30)
         if out.startswith("stop"):
             return "Kit's monthly budget is used up, so questions by text are off until next month."
+        if not out.startswith(("ok", "warn")):
+            base.log(f"budget check: no answer from kit-cost (exit {rc}); the question goes ahead unchecked")
     now = dt.datetime.now()
     context = [f"Now: {now:%A %d-%b-%Y %H:%M}.", "Today:", *today_lines(now.date(), ctx),
                "Tomorrow:", *today_lines(now.date() + dt.timedelta(days=1), ctx)]

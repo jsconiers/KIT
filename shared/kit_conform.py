@@ -2,7 +2,11 @@
 1.8.15). Standard library only; read-only.
 
   check(gds_path, ref_path) -> dict    targets, requirements, components, the deviations, and the kit-exceptions
-                                       entries proposed for them
+                                       entries proposed for them: evidence() of each, then judge()
+  evidence(path)            -> dict    what one document says, and nothing decided (1.10.2): its figures, sentences, rules, listed
+                                       components and named technologies, each with "at", its place in the document
+  judge(design, reference)  -> dict    the decisions, from two documents' evidence. It goes by "at", never by the order the
+                                       evidence comes in, so the same evidence in any order gets the same answer
   render(result)            -> str
 
 What's compared:
@@ -93,13 +97,13 @@ def sentences(blocks):
     return out
 
 
-def metric_values(sents):
-    """{metric: [(value, shown, section)]}. A value the sentence rejects ("rather than an RPO of 1 hour") or gives as how it was
+def figures(sents):
+    """[{"metric", "value", "shown", "where", "at"}]: every target a document states. A value the sentence rejects ("rather than an RPO of 1 hour") or gives as how it was
     ("the RTO was 4 hours in the first draft") isn't one the document commits to (1.9.8; kit_disagree's rule)."""
     import kit_disagree
-    out = {}
+    out = []
     for name, rx, kind, _ in METRICS:
-        for s, sec in sents:
+        for i, (s, sec) in enumerate(sents):
             for m in rx.finditer(s):
                 g = [x for x in m.groups() if x]
                 if not g or not kit_disagree.asserted(s, m.start()) or kit_disagree.PAST.search(m.group(0)):
@@ -110,8 +114,20 @@ def metric_values(sents):
                 else:
                     v, shown = float(g[0]), (f"{g[0]}%" if kind == "pct" else g[0])
                 if v is not None:
-                    out.setdefault(name, []).append((v, shown, sec))
+                    out.append({"metric": name, "value": v, "shown": shown, "where": sec, "at": (i, m.start())})
     return out
+
+
+def by_metric(figs):
+    """{metric: [(value, shown, section)]}, each metric's in the order the document gives them."""
+    out = {}
+    for f in sorted(figs, key=lambda f: f["at"]):
+        out.setdefault(f["metric"], []).append((f["value"], f["shown"], f["where"]))
+    return out
+
+
+def metric_values(sents):
+    return by_metric(figures(sents))
 
 
 def compare_targets(ref_vals, gds_vals):
@@ -127,7 +143,10 @@ def compare_targets(ref_vals, gds_vals):
                          "status": "not stated"})
             continue
         # the design's weakest; or, where any other figure counts as different, one that is (1.10: the first was taken)
-        g = max(gv) if way == "lower" else min(gv) if way == "higher" else next((x for x in gv if abs(x[0] - ref[0]) >= 1e-9), gv[0])
+        g = max(gv) if way == "lower" else min(gv) if way == "higher" else gv[0]
+        if way == "differs":             # a reference with two figures (1.10.2): either side's that the other never states, whichever came first
+            odd = [next((x for x in xs if all(abs(x[0] - y[0]) >= 1e-9 for y in ys)), None) for xs, ys in ((gv, rv), (rv, gv))]
+            g, ref = odd[0] or gv[0], ref if odd[0] else odd[1] or ref
         if abs(g[0] - ref[0]) < 1e-9:
             status = "same"
         elif way == "differs":
@@ -149,27 +168,37 @@ def requirement_terms(sentence):
     return tech, nfr, words
 
 
-def check_requirements(ref_sents, gds_sents):
+def rules(sents):
+    """[{"text", "where", "at", "tech", "nfr", "words": its key terms}]: a reference's
+    normative sentences. One that sets a target isn't here: targets are compared on their own."""
+    out = []
+    for i, (s, sec) in enumerate(sents):
+        if not NORMATIVE.search(s) or any(rx.search(s) for _n, rx, _k, _w in METRICS):
+            continue
+        tech, nfr, words = requirement_terms(s)
+        if tech or nfr or words:
+            out.append({"text": s, "where": sec, "at": (i, 0), "tech": tech, "nfr": nfr, "words": words})
+    return out
+
+
+def judge_rules(found, gds_sents):
+    """Each rule met, partly met, or not found in the design's sentences, with the closest one."""
     gds_text = " " + " ".join(s for s, _ in gds_sents).lower() + " "
     gds_tokens = set(ka.tokens(gds_text))
+
+    def present(w):
+        forms = {w, w + "s", w + "es"} | ({w[:-1]} if w.endswith("s") and len(w) > 4 else set()) | \
+                ({w[:-2]} if w.endswith("es") and len(w) > 5 else set())
+        return any(f in gds_tokens or f" {f} " in gds_text for f in forms) or (len(w) > 6 and re.search(r"(?<![a-z0-9])" + re.escape(w[:-2]), gds_text) is not None)     # its start, and not the end of "restoration" for "storage"
     out = []
     seen = set()
-    for s, sec in ref_sents:
-        if not NORMATIVE.search(s) or any(rx.search(s) for _n, rx, _k, _w in METRICS):
-            continue                    # targets are compared on their own
-        k = re.sub(r"\W+", " ", s.lower()).strip()
+    for r in sorted(found, key=lambda r: r["at"]):
+        k = re.sub(r"\W+", " ", r["text"].lower()).strip()
         if k in seen:
             continue
         seen.add(k)
-        tech, nfr, words = requirement_terms(s)
-        terms = tech + nfr + words
-        if not terms:
-            continue
-
-        def present(w):
-            forms = {w, w + "s", w + "es"} | ({w[:-1]} if w.endswith("s") and len(w) > 4 else set()) | \
-                    ({w[:-2]} if w.endswith("es") and len(w) > 5 else set())
-            return any(f in gds_tokens or f" {f} " in gds_text for f in forms) or (len(w) > 6 and w[:-2] in gds_text)
+        tech, nfr = r["tech"], r["nfr"]
+        terms = tech + nfr + r["words"]
         have = [w for w in terms if present(w)]
         missing = [w for w in terms if not present(w)]
         tech_ok = all(present(w) for w in tech + nfr)
@@ -182,14 +211,15 @@ def check_requirements(ref_sents, gds_sents):
             sc = sum(1 for w in terms if w in low)
             if sc > score:
                 best, score = (gs, gsec), sc
-        out.append({"text": s, "where": sec, "status": status, "missing": missing,
+        out.append({"text": r["text"], "where": r["where"], "status": status, "missing": missing,
                     "evidence": {"text": best[0], "section": best[1]} if best and score else None})
     return out
 
 
-def components(ref_blocks, ref_sents, gds_sents):
+def listed(blocks):
+    """[{"name", "at"}]: the components in a document's component tables."""
     comps = []
-    rows = [b for b in ref_blocks if b.kind == "row" and b.cells]
+    rows = [b for b in blocks if b.kind == "row" and b.cells]
     header_idx = None
     for i, b in enumerate(rows):
         head = [c.lower() for c in b.cells]
@@ -201,14 +231,28 @@ def components(ref_blocks, ref_sents, gds_sents):
         if header_idx is not None and b.section == rows[header_idx[0]].section and col is None:
             j = header_idx[1]
             if j < len(b.cells) and b.cells[j].strip():
-                comps.append(b.cells[j].strip())
-    if not comps:
-        counts = {}
-        for s, _ in ref_sents:
-            for w in ka.key_terms(s)["technologies"]:
-                if w not in GENERIC:
-                    counts[w] = counts.get(w, 0) + 1
-        comps = [w for w, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n >= 2][:15]
+                comps.append({"name": b.cells[j].strip(), "at": (i, j)})
+    return comps
+
+
+def named(sents):
+    """[{"name", "at"}]: every technology a document names, once for each sentence that does."""
+    return [{"name": w, "at": (i, n)} for i, (s, _) in enumerate(sents) for n, w in enumerate(ka.key_terms(s)["technologies"])
+            if w not in GENERIC]
+
+
+def _most(found, n, keep=lambda w: True):
+    """The N names said most, twice or more. A tie at the cut goes by the name; what's kept is listed by how often, then by what comes first."""
+    counts = {}
+    for x in sorted(found, key=lambda x: x["at"]):
+        if keep(x["name"]):
+            counts[x["name"]] = counts.get(x["name"], 0) + 1
+    top = set(sorted((w for w, k in counts.items() if k >= 2), key=lambda w: (-counts[w], w))[:n])
+    return sorted((w for w in counts if w in top), key=lambda w: -counts[w])
+
+
+def judge_components(design, reference, gds_sents, ref_sents):
+    comps = [c["name"] for c in sorted(reference["listed"], key=lambda c: c["at"])] or _most(reference["named"], 15)
     gds_text = " " + " ".join(s for s, _ in gds_sents).lower() + " "
     missing, used = [], []
     for c in dict.fromkeys(comps):
@@ -216,12 +260,7 @@ def components(ref_blocks, ref_sents, gds_sents):
         found = c.lower() in gds_text or (words and all(re.search(r"\b" + re.escape(w), gds_text) for w in words))
         (used if found else missing).append(c)
     ref_text = " ".join(s for s, _ in ref_sents).lower() + " " + " ".join(comps).lower()
-    counts = {}
-    for s, _ in gds_sents:
-        for w in ka.key_terms(s)["technologies"]:
-            if w not in GENERIC and len(w) > 2 and not re.fullmatch(r"[\d.]+|v?\d+(\.\d+)*", w):
-                counts[w] = counts.get(w, 0) + 1
-    added = [w for w, n in sorted(counts.items(), key=lambda kv: -kv[1]) if n >= 2 and w not in ref_text][:10]
+    added = _most(design["named"], 10, lambda w: len(w) > 2 and not re.fullmatch(r"[\d.]+|v?\d+(\.\d+)*", w) and w not in ref_text)
     raw = " ".join(s for s, _ in gds_sents)
 
     def as_written(w):
@@ -235,15 +274,27 @@ def system_name(gds_path, title):
     return re.sub(r"\s*\b(GDS|design spec(ification)?|general design specification)\b\s*$", "", name, flags=re.I) or name
 
 
+def evidence(path):
+    """What one document says, with nothing decided."""
+    blocks, title = read_text(path)
+    sents = sentences(blocks)
+    return {"path": str(path), "title": title, "figures": figures(sents), "rules": rules(sents), "listed": listed(blocks), "named": named(sents),
+            "sentences": [{"text": s, "where": sec, "at": (i, 0)} for i, (s, sec) in enumerate(sents)]}
+
+
 def check(gds_path, ref_path, ref_label=None, picked_by="--refarch"):
-    gb, gtitle = read_text(gds_path)
-    rb, rtitle = read_text(ref_path)
-    gs, rs = sentences(gb), sentences(rb)
-    targets = compare_targets(metric_values(rs), metric_values(gs))
-    reqs = check_requirements(rs, gs)
-    comps = components(rb, rs, gs)
-    label = ref_label or rtitle or pathlib.Path(ref_path).stem
-    system = system_name(gds_path, gtitle)
+    return judge(evidence(gds_path), evidence(ref_path), ref_label, picked_by)
+
+
+def judge(design, reference, ref_label=None, picked_by="--refarch"):
+    """The design's evidence against the reference's. Nothing is read here, and the order the evidence comes in doesn't matter."""
+    gs, rs = ([(x["text"], x["where"]) for x in sorted(d["sentences"], key=lambda x: x["at"])] for d in (design, reference))
+    targets = compare_targets(by_metric(reference["figures"]), by_metric(design["figures"]))
+    reqs = judge_rules(reference["rules"], gs)
+    comps = judge_components(design, reference, gs, rs)
+    gds_path, ref_path = design["path"], reference["path"]
+    label = ref_label or reference["title"] or pathlib.Path(ref_path).stem
+    system = system_name(gds_path, design["title"])
     devs = []
     for t in targets:
         if t["status"] == "weaker":
@@ -265,7 +316,7 @@ def check(gds_path, ref_path, ref_label=None, picked_by="--refarch"):
     policy = f"Reference architecture: {label}"
     exceptions = [" ".join(["kit-exceptions", "add", "--policy", dq(policy), "--system", dq(system),
                             "--reason", dq(d["text"][:240])]) for d in devs]
-    return {"gds": str(gds_path), "refarch": str(ref_path), "refarch_label": label, "picked_by": picked_by,
+    return {"gds": gds_path, "refarch": ref_path, "refarch_label": label, "picked_by": picked_by,
             "system": system, "targets": targets, "requirements": reqs, "components": comps, "deviations": devs,
             "exceptions": exceptions,
             "counts": {"met": sum(1 for r in reqs if r["status"] == "met"),

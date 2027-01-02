@@ -77,6 +77,7 @@ RECORD_COMMANDS = [
     ("todo", "the queue"), ("kit-queue", "the queue"),
     ("kit-triage read", "what's waiting to be read, and with act, your to-dos"),
     ("kit-triage zero", "the inbox count (.install/state)"), ("kit-triage later", "the threads you've put off"),
+    ("kit-awaiting choices", "the choices you've asked people to make, and their replies"),
     ("kit-threads", "the list of linked requests"), ("kit-handoffs", "your handoffs and their check-in drafts"),
     ("kit-commitments mark", "your verdicts on proposed commitments"),
     ("kit-commitments due", "the day a proposed commitment is owed"),
@@ -91,6 +92,7 @@ RECORD_COMMANDS = [
     ("kit-tradeinsights satout", "your reviews (journal/reviews.json)"),
     ("kit-tradeinsights exits", "your reviews (journal/reviews.json)"),
     ("kit-tradeinsights opens", "when each trade opened, kept beside the journals (journal/opens.json)"),
+    ("kit-tradeinsights steps", "the orders that didn't fill, kept beside the journals (journal/orders.json)"),
     ("kit-author", "the author's records"), ("kit-dates", "the important dates list"),
     ("kit-touch", "the keep-in-touch list"),
     ("kit-memo yes", "your to-do list, call sheet, and notes, from voice memos"),
@@ -109,7 +111,7 @@ RECORD_COMMANDS = [
     ("kit-fitness restore", "the register"), ("kit-inplace", "shared documents"),
     ("kit-derive build", "the copies' files"), ("kit-derive push", "shared documents"),
     ("kit-comments", "a new copy of a document (never the original), and the project's comment list"),
-    ("kit-glossary", "the project's glossary, and a new copy of a document (never the original)"),
+    ("kit-glossary", "the project's glossary and measures, and a new copy of a document (never the original)"),
     ("kit-upkeep", "the home upkeep list"), ("kit-facts mine", "Kit's notes about you"),
     ("kit-selfeval", "review drafts from Kit's notes"), ("kit-360", "review drafts from the feedback log"),
     ("kit-patterns", "the library's pattern cards"),
@@ -133,6 +135,7 @@ RECORD_COMMANDS = [
     ("kit-homelab serve", "the lab list"), ("kit-homelab unserve", "the lab list"),
     ("kit-homelab check", "the lab list's last check"), ("kit-homelab drivers", "the newest known drivers"),
     ("kit-homelab kit-model", "models.json (a provider's address)"), ("kit-homelab speed", "the lab list"),
+    ("kit-homelab night", "the night's queue; with run, what its jobs make (the library's catalog, transcripts in homelab/night/)"),
     ("kit-lane run", "a model call outside Claude (your own hardware or your organization's gateway)"),
     ("kit-lane transcribe", "a model call outside Claude (your own hardware or your organization's gateway)"),
     ("kit-lane jobs", "with move or back, which model a job runs on (.install/state/lane-jobs.json)"),
@@ -450,7 +453,10 @@ def held_tools(kit=None):
         return got
     copy = _held_list(kit / TOOLWATCH_HELD_REL)
     if got is None:   # no record yet (or taken away): nothing held, unless the copy of the holds says otherwise
-        return copy if isinstance(copy, list) else []
+        if isinstance(copy, str):                     # the copy is there and says nothing that can be read (1.10.2)
+            raise HoldsUnreadable(f"{TOOLWATCH_REL} isn't there, and its copy of the held list {copy}; put back the record, or its .prev copy, "
+                                  "and run kit-toolwatch scan")
+        return copy or []
     try:   # for doctor.py's health lines (never the file's contents)
         import kit_ledger
         kit_ledger.note(path, got, "kit-toolwatch", kit=kit)

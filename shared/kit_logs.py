@@ -4,7 +4,8 @@
                               NAME.2.gz; KEEP of them) and the file starts again, empty, in place, so a program that has it open
                               goes on writing to it; one that nothing has open is moved aside instead, so a line that comes in
                               meanwhile is in one or the other. [(name, bytes it had)]; FAILED gets (name, why). Data files (.jsonl, .json) are never touched
-  growth(kit, logs)           [(name, bytes now, bytes a day)] for each log growing fast, from the sizes kept each day
+  growth(kit, logs)           [(name, bytes now, bytes a day)] for each log growing fast, from the sizes kept each day. TRIMMED is the names just
+                              trimmed: they're measured afresh from what's left of them
   Folder(say, every)          repeats folded: say(line) passes the first of its kind on, then only a count, at the 10th, the 100th,
                               and so on, and what's left over at the end. Two lines are of one kind when only numbers, IDs, and
                               addresses differ
@@ -137,7 +138,7 @@ def trim(logs, limit, keep=2, failed=None):
     return done
 
 
-def growth(kit, logs=None, today=None, save=True):
+def growth(kit, logs=None, today=None, save=True, trimmed=()):
     kit = pathlib.Path(kit)
     state, today = kit / ".install/state/log-sizes.json", today or kit_day.today()
     try:
@@ -147,10 +148,12 @@ def growth(kit, logs=None, today=None, save=True):
     now, fast = {}, []
     for p in files(logs or kit / ".install/logs"):
         size = p.stat().st_size
-        rows = [r for r in was.get(p.name, []) if r[0] < today.isoformat() and r[1] <= size][-7:]       # a smaller one was trimmed
-        if rows:
-            days = max(1, (today - dt.date.fromisoformat(rows[0][0])).days)
-            rate = (size - rows[0][1]) / days
+        had = [r for r in was.get(p.name, []) if r[1] <= size and p.name not in trimmed]       # a smaller one was trimmed
+        rows = [r for r in had if r[0] < today.isoformat()][-7:]
+        if had:
+            since = (rows or had)[0]                       # today's own, when it's the first since a trim (1.10.2)
+            days = max(1, (today - dt.date.fromisoformat(since[0])).days)
+            rate = (size - since[1]) / days
             if rate >= FAST:
                 fast.append((p.name, size, int(rate)))
         now[p.name] = rows + [[today.isoformat(), size]]

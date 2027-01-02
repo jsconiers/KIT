@@ -26,6 +26,10 @@ and what each serves at which address, with driver updates flagged and Kit's loc
                                          does the lab pay for itself (1.10.1): a month's jobs on the home lane, at what
                                          they'd have cost elsewhere, against the power to run them, with your own trials
                                          of the model at each job. Last month unless you say
+  kit-homelab night [add scans [COLLECTION] --minutes N | add transcribe FILE --minutes N [--audience personal|work] | drop N | run]
+                                         the lab's night shift (1.10.2): slow jobs queued for the quiet hours
+                                         (LAB_NIGHT_HOURS, 22:00-06:00), and what would run. run starts them, and only
+                                         with LAB_NIGHT="on", inside those hours. No schedule of Kit's does
   kit-homelab check [NAME] [--timeout 5] ask each service what it serves now (GET /v1/models, or Ollama's /api/tags):
                                          up or down, and its models, kept with the time of the check
   kit-homelab drivers [latest NAME VERSION [--source URL] | refresh]
@@ -562,6 +566,9 @@ def cmd_kit_model(a):
         cfg = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as e:
         raise Fail(f"models.json can't be read: {e}")
+    lost = [p for p, _url in changes if not isinstance((cfg.get("providers") or {}).get(p) if isinstance(cfg, dict) else None, dict)]
+    if lost:                                                 # somebody saved it in between (1.10.2)
+        raise Fail(f"models.json no longer has {', '.join(lost)}, so nothing was changed: run kit-homelab kit-model again")
     saved = backup_models()
     for pname, url in changes:
         cfg["providers"][pname]["base_url"] = url
@@ -604,6 +611,10 @@ def main(argv):
         import kit_desk
         import kit_labmore
         return kit_desk.call(PROG, lambda a: getattr(kit_labmore, "cmd_" + argv[0])(sys.modules[__name__], a), argv[1:])
+    if argv and argv[0] == "night":                     # 1.10.2
+        import kit_desk
+        import kit_labnight
+        return kit_desk.call(PROG, lambda a: kit_labnight.cmd_night(sys.modules[__name__], a), argv[1:])
     if argv and argv[0] in ("speed", "best"):           # 1.9.1
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk

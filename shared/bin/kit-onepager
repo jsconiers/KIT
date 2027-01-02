@@ -347,7 +347,7 @@ def top_risks(lines, limit):
         for n, r in enumerate(t[1:]):
             r = r + [""] * (len(head) - len(r))
             val = (r[rcol] if rcol is not None else "").lower()
-            rank = next((v for k, v in sorted(RANK.items(), key=lambda kv: -len(kv[0])) if k in val), None)
+            rank = next((v for k, v in sorted(RANK.items(), key=lambda kv: -len(kv[0])) if re.search(rf"\b{k}\b", val)), None)
             if rank is None:
                 num = re.search(r"\d+(\.\d+)?", val)
                 rank = float(num.group()) if num else -1

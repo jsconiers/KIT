@@ -173,7 +173,7 @@ def walk_doc(d):
             names.setdefault(k, []).append(v)
     for k, vs in names.items():
         ts = {t for v in vs for t, _x in v}
-        out[k] = meaning({"type": sorted(ts - {"null"})[0] if ts - {"null"} else "null", "required": len(vs) == len(rows), "enum": [], "nullable": "null" in ts, "unit": "", "blank": "", "about": "", "pattern": "", "format": "", "min": None, "max": None, "minlen": None, "maxlen": None})
+        out[k] = meaning({"type": " or ".join(sorted(ts - {"null"})) or "null", "required": len(vs) == len(rows), "enum": [], "nullable": "null" in ts, "unit": "", "blank": "", "about": "", "pattern": "", "format": "", "min": None, "max": None, "minlen": None, "maxlen": None})
     return out
 
 
@@ -252,11 +252,15 @@ def compare(a, b):
         elif not parent_new:
             out.append((p, "new", "", "is new" + ("" if b[p]["required"] else ", optional")))
     for p in sorted(set(a) & set(b)):
-        x, y = a[p], b[p]
+        x, y, reply = a[p], b[p], " returns" in p            # nobody sends what comes back, so a narrower one breaks nobody (1.10.2)
         tx, ty = (SAME.get(str(t).lower(), str(t).lower()) for t in (x["type"], y["type"]))
-        if tx and ty and tx != ty:
+        both = [set(t.split(" or ")) for t in (tx, ty)]      # samples can hold more than one type in one field (1.10.2)
+        if tx and ty and len(both[0] | both[1]) > 1 and both[0] & both[1]:
+            if both[1] - both[0]:
+                out.append((p, "breaks", "whoever reads it", f"was {x['type']}, may now be {' or '.join(sorted(both[1] - both[0]))} too"))
+        elif tx and ty and tx != ty:
             out.append((p, "breaks", "everyone", f"was {x['type']}, now {y['type']}"))
-        elif str(x["type"]).lower() == "number" and str(y["type"]).lower() == "integer":
+        elif str(x["type"]).lower() == "number" and str(y["type"]).lower() == "integer" and not reply:
             out.append((p, "breaks", "whoever sends it", "took any number, now only whole ones"))
         if y["required"] and not x["required"] and " returns" not in p:
             out.append((p, "breaks", "whoever sends it", "was optional, now required"))
@@ -264,19 +268,20 @@ def compare(a, b):
             out.append((p, "breaks", "whoever reads it", "was always there, now may be missing"))
         gone, more = sorted(set(x["enum"]) - set(y["enum"])), sorted(set(y["enum"]) - set(x["enum"]))
         if x["enum"] and y["enum"]:
-            if gone:
+            if gone and not reply:
                 out.append((p, "breaks", "whoever sends it", f"no longer takes {', '.join(gone[:6])}"))
             if more:
                 out.append((p, "breaks", "whoever reads it", f"may now be {', '.join(more[:6])}"))
-        elif y["enum"]:
+        elif y["enum"] and not reply:
             out.append((p, "breaks", "whoever sends it", f"took anything, now only {', '.join(y['enum'][:6])}"))
         for lo, hi, what in (("min", "max", ""), ("minlen", "maxlen", " long")):
             for k, less in ((lo, False), (hi, True)):
                 if y[k] is not None and x[k] != y[k] and (x[k] is None or (y[k] < x[k] if less else y[k] > x[k])):
-                    out.append((p, "breaks", "whoever sends it", f"{'at most' if less else 'at least'} {y[k]:g}{what} now" + (f", was {x[k]:g}" if x[k] is not None else ", was any")))
+                    if not reply:
+                        out.append((p, "breaks", "whoever sends it", f"{'at most' if less else 'at least'} {y[k]:g}{what} now" + (f", was {x[k]:g}" if x[k] is not None else ", was any")))
                 elif x[k] is not None and x[k] != y[k]:
                     out.append((p, "breaks", "whoever reads it", f"may now go past {x[k]:g}{what}" + (f", to {y[k]:g}" if y[k] is not None else "")))
-        if y["pattern"] and x["pattern"] != y["pattern"]:
+        if y["pattern"] and x["pattern"] != y["pattern"] and (x["pattern"] or not reply):
             out.append((p, "breaks", "whoever sends it", "has a new pattern to match"))
         if x["format"] and y["format"] and x["format"] != y["format"]:
             out.append((p, "breaks", "everyone", f"was in {x['format']} form, now {y['format']}"))
@@ -312,7 +317,7 @@ def cmd_compare(argv):
     rows, who = compare(a, b), []
     if of:
         d = desk.load(ad.store("consumers"), PROG, {"rows": []})
-        mine = [c for c in d["rows"] if c["of"].lower() == of.lower()]
+        mine = [c for c in d["rows"] if c["of"].lower() == of[:80].lower()]
         if not mine:
             print(f"Nobody is listed as using {of}: {PROG} consumer \"WHO\" --of \"{of}\"")
         for c in mine:
@@ -340,7 +345,7 @@ def cmd_consumer(argv):
     path = ad.store("consumers")
     d = desk.load(path, PROG, {"rows": []}, True)
     if argv[:1] == ["remove"]:
-        x = desk.find(d["rows"], " ".join(argv[1:]), "consumer", "who")
+        x = desk.find(d["rows"], " ".join(argv[1:]).strip()[:80], "consumer", "who")   # as it was kept
         d["rows"].remove(x)
         desk.save(path, d, PROG)
         print(f"Removed {x['who']}.")
@@ -349,7 +354,7 @@ def cmd_consumer(argv):
     who = " ".join(argv).strip()
     if not who or not of:
         raise desk.Fail(f'{PROG} consumer "WHO" --of "INTERFACE" [--uses "order.id, order.total"]')
-    had = next((r for r in d["rows"] if (r["who"].lower(), r["of"].lower()) == (who.lower(), of.lower())), None)
+    had = next((r for r in d["rows"] if (r["who"].lower(), r["of"].lower()) == (who[:80].lower(), of[:80].lower())), None)
     if uses is None:                                       # listed again without --uses: the fields it had stay
         uses = ", ".join(had["uses"]) if had else ""
     d["rows"] = [r for r in d["rows"] if r is not had] + [{"who": who[:80], "of": of[:80], "uses": [u.strip() for u in uses.split(",") if u.strip()]}]

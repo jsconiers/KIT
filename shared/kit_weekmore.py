@@ -302,8 +302,8 @@ def _task(start, end):
             last = kd.parse_date(r.get("last done", ""))
             if m and last and not SAFE.search(r.get("task", "")):
                 each = {"weekly": 7, "monthly": 30, "quarterly": 91, "yearly": 365}[m.group(3)] if m.group(3) else int(m.group(1)) * {"day": 1, "week": 7, "month": 30, "year": 365}[m.group(2)]
-                times = (end - last).days // each - 1
-                if times >= 2:
+                times = (end - last).days // each                  # every due date since, today's too (1.10.2): it said one fewer
+                if times >= 3:
                     late.append((times, r["task"], last))
     if late:
         n, task, last = max(late)

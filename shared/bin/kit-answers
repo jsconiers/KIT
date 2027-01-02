@@ -165,7 +165,8 @@ def find_answers(text, qs, source, by=None):
                         break
                     body.append(ln2)
             ans = tidy(" ".join(body))
-            if ans and score(ans, q) >= 0.8 and len(kq.qwords(ans)) <= len(kq.qwords(q["question"])) + 2:
+            asks = kq.qwords(q["question"])
+            if ans and score(ans, q) >= 0.8 and (not set(kq.qwords(ans)) - set(asks) or ans.endswith("?") and len(kq.qwords(ans)) <= len(asks) + 2):
                 ans = ""   # the question said again, not an answer
             if ans and (q["project"], q["id"]) not in seen:
                 seen.add((q["project"], q["id"]))
@@ -307,6 +308,9 @@ def harvest(tickets, qs):
 
 
 def _iso(s):
+    m = re.match(r"(\d{1,2})/([A-Za-z]{3})/(\d{2})\b", s or "")      # Jira's own export: 05/Mar/24 2:15 PM (1.10.2)
+    if m:
+        return kq.parse_date(f"{m.group(1)}-{m.group(2)}-20{m.group(3)}")
     try:
         return dt.date.fromisoformat((s or "")[:10])
     except ValueError:

@@ -34,6 +34,7 @@ import pathlib
 import re
 import sys
 import zipfile
+import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_doctext as dtx  # noqa: E402
@@ -169,7 +170,7 @@ def read_diagram(path):
             pages = read_spec(path)
         else:
             pages = read_drawio(path)
-    except (OSError, ValueError, KeyError, zipfile.BadZipFile, json.JSONDecodeError) as e:
+    except (OSError, ValueError, KeyError, RuntimeError, SyntaxError, zlib.error, zipfile.BadZipFile) as e:      # SyntaxError: XML that doesn't parse
         raise dtx.Stop(f"can't read {path.name} as a diagram: {e}")
     m = VERSION.search(path.stem.replace("_", " ").replace("-v", " v"))
     ver = m.group(1) if m else None
@@ -400,7 +401,7 @@ def newest_draft(project):
     ds = [p for p in dtx.drafts(project) if not p.name.endswith("-spec.md")]
     if not ds:
         raise dtx.Stop(f"no drafts in {project / 'drafts'}")
-    return max(ds, key=lambda p: p.stat().st_mtime)
+    return dtx.newest(ds)
 
 
 def project_diagrams(project):

@@ -87,7 +87,7 @@ def settle(st, kept):
 
 def unsure_list(st):
     """A list that may have reached you, or may not: until it's sent again, a number could be from it or from the one before."""
-    return any(u.get("shown") and u.get("maybe") and u.get("first", 0) > st.get("listed_at", 0) for u in st.get("unsent") or [])
+    return any(u.get("shown") and u.get("maybe") and u.get("made", u.get("first", 0)) > st.get("listed_at", 0) for u in st.get("unsent") or [])
 
 
 def deliver(reply, st, cfg):
@@ -108,7 +108,10 @@ def resend_unsent(st, cfg):
     if not waiting:
         return
     for u in waiting if looked else []:
-        u["first"] = u.get("first", now) + max(0, now - max(looked, u.get("first", now)))
+        late = max(0, now - max(looked, u.get("first", now)))
+        if late and u.get("maybe"):
+            u.setdefault("made", u.get("first", now))     # when it was written (1.10.2): "first" moves with the pause, past a list you've been shown since
+        u["first"] = u.get("first", now) + late
     for at, u in enumerate(waiting):
         if now - u.get("first", now) > RESEND_FOR:
             base.log(f"gave up resending a reply after {RESEND_FOR // 3600} hours: {u.get('text', '')!r}")

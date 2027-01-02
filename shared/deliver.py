@@ -628,7 +628,9 @@ def later(job, sent):
             return                           # a later run of this kind has that receipt now (1.9.3): this job keeps its own account
         tool = SHARED / "bin" / "kit-queue"
         if tool.exists():
-            subprocess.run([sys.executable, str(tool), "promote", "--run", job["mode"]], capture_output=True, timeout=60)
+            r = subprocess.run([sys.executable, str(tool), "promote", "--run", job["mode"]], capture_output=True, timeout=60)
+            if r.returncode:                     # 1.10.2: said, since what was proposed then waits a day longer
+                say(f"kit-queue couldn't count what the brief proposed (exit {r.returncode}), so those items are proposed a day longer")
     except (OSError, ValueError, AttributeError, KeyError, subprocess.SubprocessError):
         pass
 
@@ -708,12 +710,12 @@ def confirm(a):
             job["sides"][side]["state"] = "confirmed"
             kit_job.attempt(job, side, "you", "confirmed", "confirm")
             say(f"{'the text' if side == 'all' else side}: confirmed: it arrived")
+        kit_job.save(path, job)                  # your word first (1.10.2): a stop in what follows had it asked again
         later(job, {s: {} for s in sides})
         if not kit_job.left(job):
             kit_job.remove(path)
             say("nothing left to send")
             return 0
-        kit_job.save(path, job)
         say(f"still to go: {kit_job.summary(job)}")
         return 3
 
@@ -749,6 +751,11 @@ def main(argv=None):
         return ""
 
     cfg = read_config(pathlib.Path(a.config)) if a.config else read_config()
+    try:
+        went_before = sides_that_went(a.only_failed)
+    except ValueError as ex:                 # which side went can't be told, so neither goes (1.10.2): one went twice
+        say(f"nothing sent: the receipt of what went before can't be read ({ex}): {a.only_failed}. Look at what reached you; if nothing did, move that file away and resend")
+        return 1
     ctx = {"mode": a.mode, "text": slurp(a.text).strip(), "brief": slurp(a.brief),
            "test": a.test, "cfg": cfg, "date": kit_day.today().strftime("%d-%b-%Y")}
     if not ctx["text"] and ctx["brief"]:
@@ -769,7 +776,6 @@ def main(argv=None):
             say(f"phone approval code skipped: {ex}")
 
     split = not a.channels and ("DELIVERY_PERSONAL" in cfg or "DELIVERY_WORK" in cfg)
-    went_before = sides_that_went(a.only_failed)
     # The job (1.8.41): each side and the text it gets, decided and frozen before anything is sent.
     job = kit_job.new(a.mode, a.test, split, ctx["date"])
     if ctx["text"] == "NO TEXT":             # the run ran fine and had nothing to send, on either path
@@ -873,15 +879,21 @@ def main(argv=None):
 
 
 def sides_that_went(receipt):
-    """The sides an earlier receipt (--only-failed) says went, so a resend leaves them out."""
+    """The sides an earlier receipt (--only-failed) says went, so a resend leaves them out. ValueError when it's there and doesn't say."""
     if not receipt:
         return set()
     try:
         data = json.loads(pathlib.Path(receipt).read_text(encoding="utf-8"))
-        return {k for k, v in (data.get("sides") or {}).items()
-                if isinstance(v, dict) and v.get("state") in ("sent", "sent before")}
-    except (OSError, ValueError, AttributeError):
+    except FileNotFoundError:
         return set()
+    except OSError as ex:
+        raise ValueError(ex.strerror or type(ex).__name__) from None
+    except ValueError:
+        raise ValueError("it isn't valid JSON") from None
+    sides = data.get("sides") if isinstance(data, dict) else None
+    if not isinstance(sides, dict) or not all(isinstance(v, dict) and v.get("state") for v in sides.values()):
+        raise ValueError("it doesn't say how each side went")
+    return {k for k, v in sides.items() if v["state"] in ("sent", "sent before")}
 
 
 def merge_receipt(path, sides, job=None):
@@ -912,7 +924,7 @@ def _merge_receipt(path, sides, job):
         tried = now["state"] in ("sent", "failed")
         merged[side] = {**({"proposals": now["proposals"]} if "proposals" in now else {}),
                         "state": now["state"], "channels": now["channels"] or prev.get("channels", {}),
-                        "attempts": int(prev.get("attempts") or 1) + (1 if tried else 0)}
+                        "attempts": int(prev.get("attempts") or bool(prev)) + (1 if tried else 0)}
     old["sides"] = merged
     old["retried"] = dt.datetime.now().isoformat(timespec="seconds")
     _put_receipt(p, old)

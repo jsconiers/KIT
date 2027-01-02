@@ -71,6 +71,29 @@ Small additions (1.10):
   kit-household renamed "HOME OFFICE" --was "NURSERY" [--on 2025-06] | renamed ["ROOM"] | renamed drop N
                                            a room's earlier names: inventory and finishes find it by any of them, and it says which
                                            names to look for on an old invoice
+  kit-household deliveries INVOICE DELIVERY [DELIVERY...]
+                                           one invoice, several deliveries (1.10.2): each line of it still waiting for goods, a part
+                                           of one too, even when the totals agree. Nothing is kept
+
+  kit-household paint ["ROOM"]             paint, room by room (1.10.2): each wall's finish, formula and batch, where it was touched up, and
+                                           which cans match it, and why. finish takes --sheen, --formula and --batch too
+  kit-household can "NAME" [--code "SW 7008"] [--formula F] [--finish eggshell] [--batch B] [--left "a third"] [--where W]
+  kit-household can N --left "..." | can N gone | touchup N "WHERE" [--on DAY] [--can N]
+  kit-household damaged ["THE PARCEL" [--from WHO]] | damaged N [--print] | damaged N settled | damaged N drop ROW
+  kit-household damaged N notice|photo|letter|call|other "WHAT IT SAYS" [--on DAY] [--file FILE]
+                                           a damaged parcel, in order (1.10.2): its notices, unpacking photos and letters by their days, as
+                                           one sheet; one with no day is listed apart
+  kit-household bin "NAME" --shelf "garage, top" [--months nov-jan] [--has "lights; the wreath"] | bin remove N
+  kit-household bins [--month dec | --find "THING"] [--print]
+                                           a storage map by season (1.10.2): the bins by shelf, and what's wanted this month and next
+  kit-household repair N photo "ITEM" --angle "from the door" --on DAY --file FILE | repair N photos [--print] | repair N photos drop K
+                                           the same photo, later (1.10.2): a repair photographed again from the same angle, by the item and
+                                           the angle you name. Kit says nothing about what a picture shows
+  kit-household outage water|power|gas|internet --on DAY [--from 09:00] [--to 15:00] [--until DAY] [--note "the notice"]
+  kit-household outage needs "WORDS IN THE TITLE" water,power | outage remove N | outage forget N
+  kit-household outages [--json FILE | --ics FILE]
+                                           announced outages over the calendar (1.10.2): the appointments in those hours, with what you've
+                                           marked as needing it apart from what only may. It never says one is off
 
 Photos and receipts are copied into household/ in Kit's folder. No codes or passwords: a door code or an alarm code is refused
 (tell the sitter yourself). Everything here is private: readable only by you, never in Kit's history, a brief, a text, or a chat.
@@ -466,5 +489,10 @@ if __name__ == "__main__":
             import importlib
             return getattr(importlib.import_module(module), "cmd_" + name)(sys.modules[__name__], argv)
         return go
-    cmds.update(use=later("kit_housebills", "use"), bills=later("kit_housebills", "bills"), renamed=later("kit_houserooms", "renamed"))
+    cmds.update(use=later("kit_housebills", "use"), bills=later("kit_housebills", "bills"), renamed=later("kit_houserooms", "renamed"),
+                deliveries=later("kit_deliveries", "deliveries"))
+    cmds.update({n: later("kit_housekeep", n) for n in ("paint", "can", "touchup", "damaged", "bin", "bins")})      # 1.10.2
+    if sys.argv[1:2] == ["repair"] and len(sys.argv) > 3 and sys.argv[3] in ("photo", "photos") and sys.argv[2].lstrip("#").isdigit():
+        cmds["repair"] = later("kit_housekeep", "photo")
+    cmds.update({n: later("kit_outages", n) for n in ("outage", "outages")})
     sys.exit(desk.run(PROG, __doc__, cmds, cmd_top, sys.argv[1:]))

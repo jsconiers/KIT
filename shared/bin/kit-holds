@@ -336,7 +336,38 @@ def part(rx, text):
     return m.group(1) if m else ""
 
 
+def write_index(out_dir, zone, note, skipped):
+    """README.md: everything in the folder as it is now."""
+    idx = ["# Draft calendar holds", "",
+           "Open a file to review it in your calendar app; it's saved only if you save it there. "
+           "Kit never writes to the calendar.", ""]
+    if note:
+        idx += [f"Note: {note}.", ""]
+    idx += [f"Time zone: {zone or 'floating local time (no zone set)'}", "",
+            "| # | File | When | Hold | Why |", "|---|---|---|---|---|"]
+    for i, p in enumerate(sorted(out_dir.glob("*.ics")), 1):
+        t = re.sub(r"\r?\n[ \t]", "", p.read_text(encoding="utf-8", errors="replace"))     # a long line goes on over the next ones
+        t = t.partition("BEGIN:VEVENT")[2]                 # the time zone's own start date comes before it (1.10.2)
+        when = part(r"DTSTART[^:]*:(\d{8}T\d{4})", t)
+        if not when:                                       # cut short, or not one of Kit's: named, and the rest still listed
+            idx.append(f"| {i} | {p.name} | (no time in it) | | |")
+            continue
+        summ = part(r"SUMMARY:(.*)", t).replace("\\,", ",").replace("\\;", ";")
+        why = part(r"DESCRIPTION:(.*)", t).split(" Drafted by Kit")[0]
+        idx.append(f"| {i} | {p.name} | {when[:4]}-{when[4:6]}-{when[6:8]} {when[9:11]}:{when[11:13]} | "
+                   f"{summ} | {why.replace(chr(92), '')} |")
+    if skipped:
+        idx += ["", "## Skipped", ""] + [f"- {s}" for s in skipped]
+    kd.write(out_dir / "README.md", "\n".join(idx) + "\n")
+
+
 def cmd_propose(args):
+    draft(args)
+    return 0
+
+
+def draft(args):
+    """(the holds drafted, as (file name, hold), and what write_index takes)"""
     hours_start, hours_end, zone, note = working_hours()
     hours = (hours_start, hours_end)
     busy = busy_events(args.calendar_json)
@@ -359,27 +390,7 @@ def cmd_propose(args):
         if os.name != "nt":
             os.chmod(path, 0o600)
         rows.append((path.name, h))
-    # index of everything in the folder
-    idx = ["# Draft calendar holds", "",
-           "Open a file to review it in your calendar app; it's saved only if you save it there. "
-           "Kit never writes to the calendar.", ""]
-    if note:
-        idx += [f"Note: {note}.", ""]
-    idx += [f"Time zone: {zone or 'floating local time (no zone set)'}", "",
-            "| # | File | When | Hold | Why |", "|---|---|---|---|---|"]
-    for i, p in enumerate(sorted(out_dir.glob("*.ics")), 1):
-        t = p.read_text(encoding="utf-8", errors="replace")
-        when = part(r"DTSTART[^:]*:(\d{8}T\d{4})", t)
-        if not when:                                       # cut short, or not one of Kit's: named, and the rest still listed
-            idx.append(f"| {i} | {p.name} | (no time in it) | | |")
-            continue
-        summ = part(r"SUMMARY:(.*)", t).replace("\\,", ",").replace("\\;", ";")
-        why = part(r"DESCRIPTION:(.*)", t.replace("\r\n ", "")).split(" Drafted by Kit")[0]
-        idx.append(f"| {i} | {p.name} | {when[:4]}-{when[4:6]}-{when[6:8]} {when[9:11]}:{when[11:13]} | "
-                   f"{summ} | {why.replace(chr(92), '')} |")
-    if skipped:
-        idx += ["", "## Skipped", ""] + [f"- {s}" for s in skipped]
-    kd.write(out_dir / "README.md", "\n".join(idx) + "\n")
+    write_index(out_dir, zone, note, skipped)
     for name, h in rows:
         print(f"drafted {name}: {h['start']:%a %d-%b %H:%M}-{h['end']:%H:%M} Hold: {h['title']}")
     for s in skipped:
@@ -387,7 +398,7 @@ def cmd_propose(args):
     if note:
         print(f"kit-holds: {note}")
     print(f"kit-holds: {len(rows)} draft hold(s) in {out_dir}; open them with: kit-holds open all")
-    return 0
+    return rows, (out_dir, zone, note, skipped)
 
 
 PAIRS = HOLDS / "pairs.json"
@@ -435,14 +446,22 @@ def cmd_pair(args):
                   f"{back:%Y-%m-%d %H:%M} {size}m {args.title} (fallback, let go by {go:%a %d-%b})"]
     args.from_queue = args.from_plan = args.meeting_prep = None
     before = set(HOLDS.glob("????-??-??/*.ics"))
-    cmd_propose(args)
+    drafted, index = draft(args)
     made = sorted(set(HOLDS.glob("????-??-??/*.ics")) - before)
-    if len(made) < 2:
+    if len(drafted) < 2:                                   # a hold drafted before is written again in place, so new files aren't the count (1.10.2)
         print("kit-holds: both times are needed for a pair, and one is taken: pick another (nothing kept as a pair)")
         for p in made:
             p.unlink()
+        write_index(*index)
         return 1
     rows = load_pairs()
+    same = next((r for r in rows if not r["settled"] and (r["title"], r["first"], r["fallback"]) == (args.title, first.isoformat(), back.isoformat())), None)
+    if same:
+        if same["let_go"] != go.isoformat():
+            same["let_go"] = go.isoformat()
+            save_pairs(rows)
+        print("Already a pair: " + pair_line(same))
+        return 0
     n = max([r["n"] for r in rows] or [0]) + 1
     rows.append({"n": n, "title": args.title, "first": first.isoformat(), "fallback": back.isoformat(), "let_go": go.isoformat(),
                  "settled": ""})

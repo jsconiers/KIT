@@ -3,10 +3,12 @@
 
   kit-peer-lessons [list] [--all]      the shared lessons waiting on you (--all: accepted and declined ones too)
   kit-peer-lessons show ID             one lesson in full, with the Kit and role it came from
-  kit-peer-lessons accept ID [--name NAME] [--yes]
+  kit-peer-lessons accept ID [--name NAME] [--yes] [--over-mine]
                                        make it one of your lessons: lessons/<name>.md and its line in
                                        lessons/INDEX.md, so it loads in every session; without --yes it shows the file
-                                       it would write and changes nothing
+                                       it would write and changes nothing. One its Kit changed after you took it
+                                       replaces yours (1.10.2), and the old one is kept; if you've edited yours, or Kit
+                                       can't tell, it says so and waits for --over-mine. --name keeps both
   kit-peer-lessons decline ID [--note TEXT]
                                        say no; it isn't offered again unless its Kit changes it
   kit-peer-lessons brief               the weekly review's line: how many wait, from how many Kits
@@ -30,6 +32,7 @@ in every session, so:
 Nothing is sent anywhere, and the other Kit isn't told. Work content: the brief line is [work], never texted.
 """
 import argparse
+import hashlib
 import json
 import pathlib
 import re
@@ -119,8 +122,8 @@ def pick(all_rows, ident):
 
 def clean(text):
     """Another Kit's words, made harmless for a file Claude Code loads every session."""
-    s = kit_untrusted.defuse(re.sub(r"<[^<>]{0,300}>", "", COMMENT.sub("", str(text or ""))))
-    s = URL.sub("(link left out)", s)
+    s = re.sub(r"<[^<>]*>", lambda m: " (link left out) " if URL.search(m.group()) else "", COMMENT.sub("", str(text or "")))    # said, in angle brackets too (1.10.2)
+    s = URL.sub("(link left out)", kit_untrusted.defuse(s))
     s = s.replace("@", "(at)")
     s = re.sub(r"[\x00-\x08\x0b-\x1f\x7f]", "", s)
     return " ".join(s.split())
@@ -131,10 +134,14 @@ def slug(s, n=48):
     return s[:n].rstrip("-") or "lesson"
 
 
+def unshared(text):
+    """A first line that can't mark the lesson as one to share from this Kit, however it got there."""
+    return re.sub(r"^(?:share\s*:\s*\S*\s*)+", "", clean(text), flags=re.I)
+
+
 def lesson_text(x):
     r, b = x["rec"], x["rec"]["body"]
-    rule = clean(b.get("rule"))
-    rule = re.sub(r"^share\s*:\s*\S*\s*", "", rule, flags=re.I) or clean(b.get("title"))
+    rule = unshared(b.get("rule")) or unshared(b.get("title")) or "(no rule given)"
     return (f"{rule}\n\n**Why:** {clean(b.get('why')) or 'not given'}\n\n"
             f"**How to apply:** {clean(b.get('how_to_apply')) or 'not given'}\n\n"
             f"_From Kit {clean(r['kit_id'])} ({clean(r.get('owner_role'))}), shared lesson \"{clean(b.get('title'))}\" "
@@ -166,6 +173,30 @@ def cmd_list(a, state):
     return 0
 
 
+def same_words(t):
+    return hashlib.sha256(re.sub(r"\r\n?", "\n", t).strip().encode("utf-8")).hexdigest()
+
+
+def put_back(path, old):
+    """Keep the lesson that's being replaced, beside your decisions: (where). Never over one kept before."""
+    base = STATE.parent / "peer-lessons-replaced"
+    for n in range(1, 1000):
+        keep = base / f"{path.stem}-{today().isoformat()}{f'-{n}' if n > 1 else ''}.md"
+        if not keep.exists():
+            base.mkdir(parents=True, exist_ok=True)
+            kit_save.text(keep, old, 0o600)
+            return keep
+    raise Stop(f"there's no room left to keep the old lesson in {base}")
+
+
+def taken(x):
+    """The file a lesson was taken as, when its Kit has changed it since and you still have it; else None."""
+    d = x.get("decision") or {}
+    name = str(d.get("file") or "")
+    path = LESSONS / pathlib.PurePosixPath(name).name
+    return path if x["status"] == "changed" and d.get("decision") == "accepted" and re.fullmatch(r"lessons/[a-z0-9-]+\.md", name) and path.is_file() else None
+
+
 def cmd_accept(a, state):
     xs = rows(state, a.cache)
     x = pick(xs, a.ident)
@@ -175,19 +206,35 @@ def cmd_accept(a, state):
     hits = kr.secret_hits(json.dumps(x["rec"]["body"]))
     if hits:
         raise Stop(f"{x['rec']['id']} holds credential-shaped text ({', '.join(sorted(set(hits)))}); not accepted")
-    name = slug(a.name) if a.name else slug(f"peer-{x['rec']['kit_id']}-{x['rec']['body'].get('title', '')}")
+    had = None if a.name else taken(x)                     # a new name keeps both
+    name = had.stem if had else slug(a.name) if a.name else slug(f"peer-{x['rec']['kit_id']}-{x['rec']['body'].get('title', '')}")
     path = LESSONS / f"{name}.md"
     text = lesson_text(x)
     def less_day(t):                                       # the day it was accepted is all that differs when a stop came before the index
         return re.sub(r"; accepted [^)\n]*\._", "; accepted ._", t)
-    if path.exists() and less_day(path.read_text(encoding="utf-8", errors="replace")) != less_day(text):
+    old = path.read_bytes().decode("utf-8", "replace") if path.exists() else ""
+    other = bool(old) and less_day(old) != less_day(text)
+    if other and not had:
         raise Stop(f"lessons/{path.name} already exists; choose another --name")
+    wrote = (x.get("decision") or {}).get("wrote")
+    mine = "" if not other or wrote == same_words(old) else (f"You've changed lessons/{path.name} since you took it, and your changes would go with the old one." if wrote else
+                                                             f"Kit can't tell whether you've changed lessons/{path.name} since you took it: it was taken before Kit kept track.")
+    if other and not a.yes:
+        import difflib
+        show(x)
+        print(f"\nIt would replace lessons/{path.name}, the one you took before:")
+        print("\n".join("   " + ln for ln in list(difflib.unified_diff(old.splitlines(), text.splitlines(), "yours now", "the new one", lineterm="", n=0)) if ln.strip()))
+        print((mine + "\n" if mine else "") + "The old one is kept. Nothing changed; add --yes to replace it" + (" and --over-mine, since yours may be edited" if mine else "") + ", or --name NAME to keep both.")
+        return 0
+    if mine and not a.over_mine:
+        raise Stop(f"{mine} Nothing changed. See it without --yes; then --yes --over-mine replaces it (the old one is kept), or --name NAME keeps both")
     if not a.yes:
         show(x)
         print(f"\nWould write lessons/{path.name}:\n" + "\n".join("   " + ln for ln in text.splitlines()))
         print(f"and add @{path.name} to lessons/INDEX.md. Nothing changed; add --yes to accept it.")
         return 0
     LESSONS.mkdir(parents=True, exist_ok=True)
+    kept = put_back(path, old) if other else None
     kit_save.text(path, text)                             # one step each: a stop halfway leaves the old index (1.9.8)
     index = LESSONS / "INDEX.md"
     lines = index.read_text(encoding="utf-8").splitlines() if index.exists() else ["# Lessons", ""]
@@ -195,11 +242,13 @@ def cmd_accept(a, state):
         lines.append(f"@{path.name}")
         kit_save.text(index, "\n".join(lines).rstrip("\n") + "\n")
     state["decisions"][x["rec"]["id"]] = {"decision": "accepted", "when": today().isoformat(),
-                                          "digest": digest(x["rec"]), "file": f"lessons/{path.name}",
+                                          "digest": digest(x["rec"]), "file": f"lessons/{path.name}", "wrote": same_words(text),
                                           "kit_id": x["rec"]["kit_id"],
                                           "title": clean(x["rec"]["body"].get("title"))[:160]}
     save_state(state)
     print(f"{PROG}: accepted {x['rec']['id']} as lessons/{path.name}; it loads in your next session")
+    if kept:
+        print(f"{PROG}: it replaced the one you had, which is kept as {kept.relative_to(kt.KIT).as_posix()} (kit-undo last puts it back)")
     return 0
 
 
@@ -241,6 +290,7 @@ def main(argv):
     ap.add_argument("--name", help="accept: the lesson's file name (default: peer-<kit>-<title>)")
     ap.add_argument("--note", help="decline: why, for yourself")
     ap.add_argument("--yes", action="store_true", help="accept: write it")
+    ap.add_argument("--over-mine", action="store_true", help="accept: replace the one you took before even if you've changed it (it's kept)")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--cache", help="the team cache (default: .install/cache/team.db)")
     a = ap.parse_args(argv)

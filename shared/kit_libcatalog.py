@@ -214,7 +214,7 @@ def text_now(db, ident):
         return body or "", "the file isn't there now: these are its words as they were cataloged"
     except OSError:
         return body or "", ""
-    if size_now == size and abs((mtime or 0) - at) < 1:
+    if size_now == size and abs((mtime or 0) - at) < 0.001:
         return body or "", ""
     if ext != ".pdf" and ext not in NAME_ONLY_EXTS:
         try:

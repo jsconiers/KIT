@@ -396,6 +396,8 @@ def _margins(path, n, pics, bleed, boxes, kdp, ing, add, skipped):
     text on each page."""
     if not have("pdftotext"):
         skipped.append("pdftotext isn't installed: the margins weren't measured")
+        if ing and not n % 2:
+            skipped.append(f"pdftotext isn't installed: whether the last page (page {n}) is blank for IngramSpark's barcode wasn't checked")
         return [], None
     pw = words(path)
     with_pics = {p["page"] for p in pics}

@@ -236,11 +236,11 @@ def cmd_index(argv):
     left = totals["new"] + totals["changed"] - totals["read"]
     line = (f"indexed: {totals['read']} read ({totals['new']} new, {totals['changed']} changed), "
             f"{totals['gone']} gone, {time.time() - started:.0f}s"
-            + (f"; {left} left for the next run (time limit)" if stopped and left > 0 else "")
+            + (f"; {left} left for the next run (time limit)" if stopped and left > 0 else "; it stopped at its time limit" if stopped else "")
             + (f"; missing folder(s): {', '.join(totals['missing'])}" if totals["missing"] else "")
             + (f"; can't be read, so what's cataloged from it is kept as it was: {', '.join(sorted(base.tilde(u) for u in totals['unread']))}" if totals["unread"] else ""))
     base.log(line)
-    if not quiet or totals["read"] or totals["gone"] or totals["missing"] or totals["unread"]:
+    if not quiet or totals["read"] or totals["gone"] or totals["missing"] or totals["unread"] or stopped:
         print(line)
     try:                                      # does search still find it? Your saved questions, after every change to the index (1.9.7)
         saved = kit_libsearch.asks(base.KIT)
@@ -422,8 +422,8 @@ def cmd_show(argv):
         raise base.Fail(f"#{d['id']} is closed to texts ({why}); open it in a session")
     refs = [ref_label(*r) for r in db.execute("SELECT book, chapter, v1, v2 FROM refs WHERE doc=? ORDER BY rowid",
                                               (d["id"],))]
-    siblings = db.execute("SELECT id, path FROM docs WHERE path LIKE ? AND id != ?",
-                          (os.path.splitext(d["path"])[0] + ".%", d["id"])).fetchall()
+    stem = os.path.splitext(d["path"])[0]                    # by its own letters: LIKE takes an underscore for any letter (1.10.2)
+    siblings = db.execute("SELECT id, path FROM docs WHERE substr(path, 1, ?) = ? AND id != ?", (len(stem) + 1, stem + ".", d["id"])).fetchall()
     text = changed = ""
     if with_text:
         text, changed = catalog.text_now(db, d["id"])

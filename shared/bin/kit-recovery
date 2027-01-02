@@ -108,6 +108,7 @@ PATTERNS = [
 UNIT = {"s": 1 / 60, "sec": 1 / 60, "second": 1 / 60, "min": 1, "minute": 1, "h": 60, "hr": 60, "hour": 60,
         "day": 1440, "week": 10080}
 TIME = r"(\d+(?:\.\d+)?)\s*(seconds?|secs?|s\b|minutes?|mins?|hours?|hrs?|h\b|days?|weeks?)"
+REPLICA = re.compile(r"(?i)replic|\blog shipping\b|\bstandby\b|\bmirror|\ba?sync\b|\ba?synchronous|\balways ?on\b|\bdata guard\b|\bgeo-?redundan")
 FREQ_WORDS = {"hourly": 60, "every hour": 60, "daily": 1440, "nightly": 1440, "every night": 1440,
               "every day": 1440, "weekly": 10080, "every week": 10080, "twice a day": 720, "twice daily": 720}
 
@@ -235,7 +236,7 @@ def design(sents):
                 d["replication"], d["replication_where"] = "asynchronous", sec
         m = re.search(r"\b(?:replication )?lag\b[^.]{0,30}?(?:of|under|below|up to|within|<|less than)?\s*" + TIME,
                       s, re.I)
-        if m:
+        if m and REPLICA.search(f"{sec} {s}"):        # a batch job lags too: only replication's counts (1.10.2)
             d["lag"] = max(d["lag"] or 0, minutes(m.group(1), m.group(2)))
         for w, mins in FREQ_WORDS.items():
             if re.search(r"\b" + w + r"\b[^.]{0,40}\b(?:backups?|snapshots?)\b|\b(?:backups?|snapshots?)\b[^.]{0,40}"

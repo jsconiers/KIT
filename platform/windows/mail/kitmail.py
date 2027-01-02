@@ -239,6 +239,7 @@ def cmd_inbox(namespace, exclude, hours, unread_only, limit):
     since = datetime.datetime.now() - datetime.timedelta(hours=hours)
     out = []
     seen_stores = set()
+    failed = []                                  # an inbox that couldn't be read isn't an empty one (1.10.2)
     accounts = namespace.Accounts
     for i in range(1, accounts.Count + 1):
         acc = accounts.Item(i)
@@ -248,6 +249,7 @@ def cmd_inbox(namespace, exclude, hours, unread_only, limit):
             continue
         box = inbox_of(namespace, acc)
         if box is None:
+            failed.append(name)
             continue
         # Dedupe: several accounts can deliver to the same store/inbox.
         sid = store_id_of(box)
@@ -258,12 +260,10 @@ def cmd_inbox(namespace, exclude, hours, unread_only, limit):
         try:
             items = box.Items
             items.Sort("[ReceivedTime]", True)  # descending (newest first)
-        except Exception:
-            continue
-        try:
             item = items.GetFirst()
         except Exception:
-            item = None
+            failed.append(name)
+            continue
         while item is not None:
             try:
                 received = getattr(item, "ReceivedTime", None)
@@ -303,7 +303,12 @@ def cmd_inbox(namespace, exclude, hours, unread_only, limit):
             try:
                 item = items.GetNext()
             except Exception:
+                failed.append(name)
                 break
+    if failed and not out:
+        fail("kitmail: the inbox couldn't be read: " + ", ".join(failed))
+    if failed:
+        sys.stderr.write("kitmail: not all mail was read, so what's here may not be all: " + ", ".join(failed) + "\n")
     # Sort by received string descending, then slice -- identical to the Mac tool.
     out.sort(key=lambda m: m["received"], reverse=True)
     if len(out) > limit:                         # a list that stops at its limit says so (1.10.1)
@@ -407,9 +412,11 @@ def record_draft(to_list, subject, body):
     for t in to_list:
         args += ["--to", t]
     try:
-        subprocess.run(args, capture_output=True, timeout=30)
+        kept = subprocess.run(args, capture_output=True, timeout=30).returncode == 0
     except Exception:
-        pass
+        kept = False
+    if not kept:
+        print("kitmail: no copy of this draft was kept, so kit-edits can't compare it with what you send", file=sys.stderr)
 
 
 def cmd_draft(app, namespace, to_list, subject, body, from_addr):

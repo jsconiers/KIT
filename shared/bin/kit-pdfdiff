@@ -95,6 +95,8 @@ def main(argv=None):
     ap.add_argument("--plain", action="store_true", help="--deck without a slide template")
     ap.add_argument("--limit", type=int, default=40, help="changes shown per section (default 40)")
     a = ap.parse_args(argv)
+    if a.plain and a.template:
+        ap.error("--plain is without a template, so it doesn't go with --template")
     fa, fb = pathlib.Path(os.path.expanduser(a.a)), pathlib.Path(os.path.expanduser(a.b))
     for f in (fa, fb):
         if not f.is_file():

@@ -15,6 +15,7 @@ import datetime as dt
 import math
 
 import kit_daily as kd
+import kit_day
 import kit_desk as desk
 
 MARK = {"good": 2, "ok": 1, "poor": 0}
@@ -122,7 +123,8 @@ def cmd_pays(hl, argv):
     if a > first:
         raise desk.Fail("that month hasn't come")
     z = (a + dt.timedelta(days=32)).replace(day=1)
-    hours = 24 * ((min(z, kd.today()) if a == first else z) - a).days
+    now = kit_day.now()
+    hours = 24 * ((min(z, kd.today()) if a == first else z) - a).days + (now.hour + now.minute / 60 if a == first and now.date() == kd.today() else 0)      # today so far, too (1.10.2)
     d = hl.load(change=False)
     ran = [r for r in kit_lane.month_records(f"{a:%Y-%m}") if r.get("lane") == "personal"]
     rows = [r for r in ran if r.get("outcome") == "ok"]

@@ -535,6 +535,8 @@ def publish(pl):
                            + f"; archive copy {pathlib.Path(r['archive']).name if r.get('archive') else '-'}")
             if after["version"] and not ip.same_version(after["version"], pl["version"]):
                 r["result"] += f"\n      note: it now says {after['version']}, not {pl['version']}"
+            if not r["ok"]:                       # written, and not what was meant: not one of the published (1.10.2)
+                failed, r["changed"] = failed + 1, True
         except (ip.Refused, OSError) as e:
             failed += 1
             r["ok"] = False
@@ -545,8 +547,10 @@ def publish(pl):
         append_log(pl, rows)
     except OSError as e:                      # the copies are written: say what's true of them, and that the log isn't (1.10.0)
         unlogged = f". The publish log couldn't be written ({e.strerror or type(e).__name__}), so kit-bundle log won't show this one"
-    at, not_at = [r["name"] for r in rows if r["ok"]], [r["name"] for r in rows if not r["ok"]]
-    apart = f". The copies differ now: {', '.join(at)} {'is' if len(at) == 1 else 'are'} at {pl['version']}, and {', '.join(not_at)} didn't get it" if failed and at else ""
+    at, not_at = [r["name"] for r in rows if r["ok"]], [r["name"] for r in rows if not r["ok"] and not r.get("changed")]
+    odd = [r["name"] for r in rows if r.get("changed")]
+    apart = f". The copies differ now: {', '.join(at)} {'is' if len(at) == 1 else 'are'} at {pl['version']}, and {', '.join(not_at)} didn't get it" if not_at and at else ""
+    apart += f". Written, but it doesn't check out: {', '.join(odd)} (see its line above)" if odd else ""
     return (1 if failed or unlogged else 0), f"{len(rows) - failed} of {len(rows)} published{apart}{unlogged}"
 
 

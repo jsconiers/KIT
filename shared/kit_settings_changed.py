@@ -105,11 +105,12 @@ def rows(kit, today=None):
         since, how = was.get("since") or "", ""
         if edits.get(s["name"]) and (not since or edits[s["name"]] >= since):
             since, how = edits[s["name"]], "the settings page"
-        if s["name"] in by_profile:
+        theirs = s["name"] in by_profile and (not isinstance(on["set"], dict) or on["set"][s["name"]] == s["value"])      # not one you set since (1.10.2)
+        if theirs:
             since, how = str(on.get("since") or since)[:10], f"the {on.get('name')} profile" + (f", until {on['until']}" if on.get("until") else "")
         if not since:
             how = f"before {began}, when Kit began noting changes"
-        why_ = state["why"].get(s["name"]) or (f"the {on.get('name')} profile is on" if s["name"] in by_profile else "") or notes.get(s["name"], "")
+        why_ = state["why"].get(s["name"]) or (f"the {on.get('name')} profile is on" if theirs else "") or notes.get(s["name"], "")
         out.append({"name": s["name"], "value": kit_settings.MASK if s["secret"] else kit_settings.mask_text(s["raw"]), "default": None if s["secret"] else s.get("default"),
                     "since": since, "how": how, "why": why_, "area": s["area"], "line": s["line"]})
     for k in [k for k in state["keys"] if k not in live]:      # back at its default, or gone from the file: its next change starts afresh

@@ -242,7 +242,9 @@ def check(path):
     newest = None
     if hist:
         head = [h.lower() for h in hist["rows"][0]]
-        dcol = next((i for i, h in enumerate(head) if re.search(r"\bdate\b", h)), None)
+        dcol = next((i for i, h in enumerate(head) if h.strip(" :*") == "date"), None)        # "Review date" may stand before it (1.10.2)
+        if dcol is None:
+            dcol = next((i for i, h in enumerate(head) if re.search(r"\bdate\b", h)), None)
         days = [parse_day(r[dcol]) for r in hist["rows"][1:] if dcol is not None and dcol < len(r)]
         days = [d for d in days if d]
         newest = max(days) if days else None
@@ -272,24 +274,31 @@ def main(argv=None):
     ap.add_argument("files", nargs="+")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    results, code = [], 0
+    results, code, unread = [], 0, False          # a file it can't read is named, and the rest are still checked (1.10.2)
     for f in a.files:
         path = pathlib.Path(os.path.expanduser(f))
         if not path.is_file():
             print(f"{PROG}: no such file: {path}", file=sys.stderr)
-            return 2
+            unread = True
+            continue
         if path.suffix.lower() not in (".docx", ".docm", ".dotx", ".pptx", ".pptm", ".potx") or not ip.is_opc(path):
             print(f"{PROG}: {path.name}: give a Word document (.docx) or a deck (.pptx)", file=sys.stderr)
-            return 2
+            unread = True
+            continue
         try:
             r = check(path)
         except Exception as e:  # noqa: BLE001 - a damaged file is reported, not a stack trace
             print(f"{PROG}: can't read {path.name}: {e}", file=sys.stderr)
-            return 2
+            unread = True
+            continue
         results.append(r)
         code = max(code, 1 if r["fail"] else 3 if r["warn"] else 0, key=lambda c: {0: 0, 3: 1, 1: 2}[c])
+    if unread:
+        code = 2
+    if not results:
+        return code
     if a.json:
-        print(json.dumps(results if len(results) > 1 else results[0], indent=2, ensure_ascii=False))
+        print(json.dumps(results if len(a.files) > 1 else results[0], indent=2, ensure_ascii=False))
         return code
     for r in results:
         print(f"{PROG}: {pathlib.Path(r['file']).name}")
@@ -301,7 +310,7 @@ def main(argv=None):
             print(f"  ok    {x}")
         for x in r["info"]:
             print(f"  info  {x}")
-    print({0: "Nothing to fix.", 3: "Warnings only.", 1: "Fix the FAIL lines before it goes out."}[code])
+    print({0: "Nothing to fix.", 3: "Warnings only.", 1: "Fix the FAIL lines before it goes out.", 2: "Not every file could be read, so this isn't all of it."}[code])
     return code
 
 

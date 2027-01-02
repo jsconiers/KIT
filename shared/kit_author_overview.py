@@ -6,7 +6,7 @@ import sys
 
 from kit_author_base import SHARED_CODE, BIBLES, DIR, Fail, PRINT, fmt, opt, slug, today, write
 from kit_author_books import books, checklist
-from kit_author_royalties import ledger
+from kit_author_royalties import ledger, other_money
 
 def cmd_overview(argv):
     d = books()
@@ -22,10 +22,11 @@ def cmd_overview(argv):
     if have:
         print("Series bibles: " + ", ".join(have))
     last = (today().replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
-    rows = [r for r in ledger()["rows"] if r["month"] == last and r["currency"] == "USD"]
-    if rows:
+    month = [r for r in ledger()["rows"] if r["month"] == last]
+    rows = [r for r in month if r["currency"] == "USD"]
+    if month:
         print(f"Royalties, {dt.datetime.strptime(last, '%Y-%m'):%B}: ${sum(r['royalty'] for r in rows):,.2f} on "
-              f"{sum(r['units'] for r in rows if r['format'] != 'kenp pages'):,.0f} units")
+              f"{sum(r['units'] for r in rows if r['format'] != 'kenp pages'):,.0f} units" + other_money(month))
     return 0
 
 

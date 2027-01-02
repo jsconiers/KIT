@@ -168,8 +168,8 @@ def to_markdown(items, start, today):
             continue
         out += [f"## {YEAR[h]}", "", "| Id | Initiative | Theme | Source | Depends on | Rough cost | Notes |",
                 "|---|---|---|---|---|---|---|"]
-        out += [f"| {i['id']} | {i['title']} | {i['theme']} | {i['source']} | to set | ask the cost estimator | "
-                f"{i['note']} |" for i in rows]
+        out += ["| " + " | ".join(re.sub(r"(?<!\\)\|", r"\|", str(x)) for x in (
+            i["id"], i["title"], i["theme"], i["source"], "to set", "ask the cost estimator", i["note"])) + " |" for i in rows]
         out.append("")
     out += ["## Timeline", "", "```mermaid", "gantt", "  title Technology roadmap (draft)",
             "  dateFormat YYYY-MM-DD"]

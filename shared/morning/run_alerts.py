@@ -748,7 +748,7 @@ def main(argv):
     try:
         now = dt.datetime.fromisoformat(a.now) if a.now else dt.datetime.now()
         state = compute(a.kit, now, a.only, not a.no_track, a.todo, not a.no_dashboard)
-        text = preview_lines(state, a.only) if a.no_track else lines(state)
+        text = preview_lines(state, a.only) if a.no_track else lines(state, a.only)
     except Exception as ex:  # noqa: BLE001  (never fail the scheduled run)
         warn(f"failed: {short(ex)}")
         state, text = {"alerts": {}}, []

@@ -78,18 +78,20 @@ def normalise(text, owner=None, drop_model=True):
 
 def shipped_vs_live(kit, cfg=None, deadline=None):
     """(differs, missing): shipped agents whose live copy differs after normalising, and shipped agents
-    with no live copy. None when there's no shipped copy to compare with."""
+    with no live copy. None when there's no shipped copy to compare with. Raises OSError when a copy is there and can't be
+    read: run_alerts says so and leaves the open alerts as they are."""
     sd, ld = shipped_dir(kit), live_dir(kit)
     if not sd.is_dir():
         return None
     owner = owner_name(cfg)
     differs, missing = [], []
     for f in sorted(sd.glob("*.md")):
-        live = read(ld / f.name)
+        live, shipped = read(ld / f.name), read(f)
+        if shipped is None or live is None and (ld / f.name).exists():     # one that can't be read isn't one that differs (1.10.2)
+            raise OSError(f"can't read {f if shipped is None else ld / f.name}, so the agents weren't compared")
         if live is None:
             missing.append(f.stem)
             continue
-        shipped = read(f) or ""
         who = owner or infer_owner(shipped, live)
         if normalise(shipped, who) != normalise(live, who):
             differs.append(f.stem)

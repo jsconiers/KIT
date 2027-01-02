@@ -220,6 +220,8 @@ def hook(event):
     st = load_state()
     t = now()
     first = (st.setdefault("sessions", {})).setdefault(sid, t.isoformat(timespec="seconds"))
+    if dt.datetime.fromisoformat(first) > t:              # the clock was set back: the session is as old as it can be told to be (1.10.2)
+        first = st["sessions"][sid] = t.isoformat(timespec="seconds")
     if not server:
         save_state(st)
         return say(event, tag)
@@ -235,7 +237,7 @@ def hook(event):
         f.write(json.dumps(rec) + "\n")
     key = f"{sid}|{server}"
     last = (st.setdefault("said", {})).get(key)
-    quiet = last and (t - dt.datetime.fromisoformat(last)) < dt.timedelta(minutes=QUIET_MIN)
+    quiet = last and dt.timedelta(0) <= t - dt.datetime.fromisoformat(last) < dt.timedelta(minutes=QUIET_MIN)
     if not quiet:
         st["said"][key] = t.isoformat(timespec="seconds")
     save_state(st)

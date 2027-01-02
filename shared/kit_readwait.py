@@ -136,8 +136,9 @@ def cmd_queue(links_in, argv):
     ready.sort(key=lambda r: (min([d or dt.date.max - dt.timedelta(1) for _t, d in r["for"]] or [dt.date.max]), r["min"]))
     used, took, late = 0, [], []
     for r in ready:
-        (took if used + r["min"] <= minutes else late).append(r)
-        used += r["min"] if r in took else 0
+        fits = used + r["min"] <= minutes
+        (took if fits else late).append(r)
+        used += r["min"] if fits else 0
 
     def show(r):
         return (f"{r['name']}, about {wr.hm(r['min'])}" + (": for " + "; or ".join(f"\"{kd.clip(t, 80)}\"" + (f", due {kd.fmt(d)}" if d else "") for t, d in r["for"][:2]) if r["for"] else ": no decision on your lists shares its words")

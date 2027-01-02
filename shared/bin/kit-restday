@@ -24,7 +24,8 @@ REST_DAY_HOLD_TEXTS and WEEKLY_AFTER_REST (on by default). Quiet hours (1.8.23):
 means none) holds Kit's non-urgent texts every night the same way, released by the first run after they end; the
 brief's text waits for their end instead when it's within QUIET_HOURS_WAIT minutes (default 90). Replies to texts you
 send Kit are never held: you asked.
-Held texts stay in Kit's own folder (.install/state/restday-held.jsonl, readable only by you) until they're sent.
+Held texts stay in Kit's own folder (.install/state/restday-held.jsonl, readable only by you) until they're sent; a
+line that can't be read is kept beside it, in restday-held.jsonl.unreadable, and said (1.10.2).
 """
 import argparse
 import datetime as dt
@@ -151,6 +152,7 @@ def cmd_list(a, s):
 
 
 def cmd_release(a, s):
+    kr.set_aside()                             # a damaged line is kept apart and said, and the rest still go (1.10.2)
     recs = kr.held()
     if not recs:
         return 0

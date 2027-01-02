@@ -541,7 +541,7 @@ def cmd_renewed(argv):
     else:
         if not item.get("every") or not item.get("expires"):
             raise ValueError(f"{item['name']} has no period (--every) or date; give --to DATE")
-        new = add_period(dt.date.fromisoformat(item["expires"]), item["every"])
+        new = add_period(parse_date(item["expires"]), item["every"])
         while new <= kit_day.today():
             new = add_period(new, item["every"])
     item["expires"] = new.isoformat()

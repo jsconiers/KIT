@@ -197,7 +197,8 @@ def cmd(argv):
         except (OSError, ValueError, KeyError) as e:
             raise desk.Fail(str(e))
         for x in pick:
-            st["added"][x["rule"]] = today
+            if x["rule"] in done:
+                st["added"][x["rule"]] = today
         save(kit, st)
         print(f"Added {len(done)}. The file as it was: {copy}" if done else "They were all there already; nothing was changed.")
         return 0

@@ -303,8 +303,15 @@ class SQLTransport:
                          (self.kit_id, typ, local), fetch=True)
         if row and row[0][0] == digest:
             return ref, False
-        prev, seq = self._ensure_kit()
-        new_head = chain_hash(prev, self.kit_id, typ, local, digest)
+        for _try in range(20):                                # the chain's next place is taken first, from the one it was read at (1.10.2)
+            prev, seq = self._ensure_kit()
+            if self._exec("UPDATE kits SET head_hash = ?, seq = ?, updated_at = ? WHERE kit_id = ? AND seq = ?",
+                          (chain_hash(prev, self.kit_id, typ, local, digest), seq + 1, self._now(), self.kit_id, seq)):
+                break
+        else:
+            raise kt.TransportError(f"{ref} wasn't published: other publishes kept getting in first. Try again in a moment")
+        row = self._exec("SELECT sha256 FROM records WHERE kit_id = ? AND type = ? AND local_id = ?",
+                         (self.kit_id, typ, local), fetch=True)      # again: another publish may have put it there meanwhile
         args = (rec["schema_version"], digest, prev, rec["classification"], rec["project"], text, self._now())
         if row:
             self._exec("UPDATE records SET version = ?, sha256 = ?, prev_hash = ?, classification = ?, project = ?, "
@@ -313,8 +320,6 @@ class SQLTransport:
         else:
             self._exec("INSERT INTO records (version, sha256, prev_hash, classification, project, json, published_at, "
                        "kit_id, type, local_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (*args, self.kit_id, typ, local))
-        self._exec("UPDATE kits SET head_hash = ?, seq = ?, updated_at = ? WHERE kit_id = ?",
-                   (new_head, seq + 1, self._now(), self.kit_id))
         return ref, True
 
     def own_refs(self):
@@ -404,10 +409,14 @@ class SQLTransport:
         hits = kr.secret_hits(kt.canonical(rec))
         if hits:
             raise kt.TransportError(f"message looks like it holds a {', '.join(hits)}")
-        self.publish(rec)
         text = kt.canonical(rec)
         digest = kt.sha256(text.encode("utf-8"))
-        for kit in to:
+        have = dict(self._exec("SELECT to_kit, sha256 FROM messages WHERE id = ? AND from_kit = ?", (rec["id"], self.kit_id), fetch=True))
+        clash = [kit for kit in to if have.get(kit, digest) != digest]
+        if clash:
+            raise kt.TransportError(f"{clash[0]}'s inbox already has a different message with this id; nothing was sent")
+        self.publish(rec)
+        for kit in [k for k in to if k not in have]:          # sent again, it isn't put there twice (1.10.2)
             self._exec("INSERT INTO messages (id, from_kit, to_kit, sha256, expires, sent_at, json) "
                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
                        (rec["id"], self.kit_id, kit, digest, body["expires"], self._now(), text))

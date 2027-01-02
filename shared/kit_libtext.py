@@ -17,6 +17,7 @@ document's text and nothing else of the library.
 
 kit-library keeps every one of these names, so a command that loads it finds them where they were. Standard library only.
 """
+import codecs
 import html
 import json
 import os
@@ -233,12 +234,19 @@ def text_textutil(path):
 def read_text(path, limit=8_000_000):
     with open(path, "rb") as f:
         raw = f.read(limit)
-    for enc in ("utf-8", "utf-16"):
-        try:
-            return raw.decode(enc)
-        except UnicodeDecodeError:
-            pass
-    return raw.decode("latin-1")
+    first = raw[:4096]
+    half, low, high = len(first) // 2, first[1::2].count(0), first[::2].count(0)
+    wide = "utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-16-le" if low > half * .4 and high < half * .1 else "utf-16-be" if high > half * .4 and low < half * .1 else ""
+    if wide and half:                                     # by its mark, or the empty half of each letter: any even number of bytes reads as it (1.10.2)
+        return raw.decode(wide, "replace")
+    try:
+        return codecs.getincrementaldecoder("utf-8")().decode(raw, len(raw) < limit)      # one cut at the limit may end inside a letter
+    except UnicodeDecodeError:
+        pass
+    try:
+        return raw.decode("cp1252")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1")
 
 
 def extract(path, ext):
@@ -295,7 +303,8 @@ def pdf_texts(paths, batch=10, ocr=None, deadline=None):
         return {}
     if not PDFTEXT.exists():
         return {p: ("", "error:no-pdf-helper") for p in paths}
-    results = {}
+    results = {p: ("", "error:a line break in its name") for p in paths if "\n" in p or "\r" in p}      # the helper takes one name a line
+    paths = [p for p in paths if p not in results]
 
     def run(group, timeout, extra=()):
         try:

@@ -456,12 +456,13 @@ def publish(brief_path, mode, cfg, kit=None, keep=14):
         _private_write(bdir / f"{brief.stem}.html", page)
         _private_write(target / f"latest-{mode}.html", page)
         written += [f"briefs/{brief.stem}.html", f"latest-{mode}.html"]
-        old = sorted(bdir.glob("*.html"), key=lambda p: (p.stat().st_mtime, p.name), reverse=True)[keep:]
-        for p in old:
-            p.unlink()
     book = _published(k)
     pages = book.setdefault(str(target), {})
     pages.update({n: "all" if personal else "work" for n in written})
+    # Only the older work pages go. One with personal items, or that Kit can't say is work only, stays until you take it out (1.10.2).
+    work = [p for p in (target / "briefs").glob("*.html") if pages.get(f"briefs/{p.name}") == "work"] if written else []
+    for p in sorted(work, key=lambda p: (p.stat().st_mtime, p.name), reverse=True)[keep:]:
+        p.unlink()
     dash = k / "dashboard.html"
     if personal and dash.is_file():
         pages["dashboard.html"] = "all"

@@ -153,9 +153,28 @@ def expansion_after(inner, acr):
     return None
 
 
+DEFINES = re.compile(r"(?i)\b(acronyms?|abbreviations?|terms?|initialisms?|glossary|meanings?|means|definitions?|stands? for|expansion)\b")
+
+
+def defining_rows(blocks):
+    """The table rows that say what their first cell means (1.10.2): in a table whose heading row, or whose section, is about acronyms or terms,
+    or with the words that spell it in the next cell. In any other table an acronym that stands first is a use, and the next cell an owner or a version."""
+    out, last, head = set(), None, False
+    for b in blocks:
+        if b.kind != "row":
+            last = None
+            continue
+        table = b.where.rsplit(" row ", 1)[0]
+        if table != last:
+            last, head = table, any(DEFINES.search(c) for c in b.cells[:2]) or bool(DEFINES.search(b.section or ""))
+        if len(b.cells) >= 2 and (head or expansion_after(b.cells[1], b.cells[0].strip().rstrip("s"))):
+            out.add(id(b))
+    return out
+
+
 def expansions_in(blocks, acrs):
     """{acr: [(meaning, block, start, how)]} for spelled-out forms, and {acr: (meaning, block)} from tables."""
-    found, table = {}, {}
+    found, table, rows = {}, {}, defining_rows(blocks)
     pat = re.compile(r"\(\s*([A-Z][A-Z0-9]{1,5})s?\s*\)")
     for b in blocks:
         text = strip_code(b.text)
@@ -171,7 +190,7 @@ def expansions_in(blocks, acrs):
                 e = expansion_after(m.group(2), a)
                 if e:
                     found.setdefault(a, []).append((e, b, m.start(), "after"))
-        if b.kind == "row" and len(b.cells) >= 2:
+        if id(b) in rows:
             a = b.cells[0].strip().rstrip("s") if b.cells[0].strip().endswith("s") and b.cells[0].strip()[:-1] in acrs \
                 else b.cells[0].strip()
             mean = b.cells[1].strip()
@@ -279,10 +298,9 @@ def where(b):
 def check(doc, project=None, ignore=()):
     blocks = dtx.blocks(doc)
     occ = occurrences(blocks, set(ignore))
-    first, uses = {}, {}
+    first, uses, rows = {}, {}, defining_rows(blocks)
     for a, b, s in occ:
-        if b.kind == "row" and b.cells and b.cells[0].strip().rstrip("s") in (a, a + "s") and len(b.cells) >= 2 \
-                and s < len(b.cells[0]) + 1:
+        if id(b) in rows and b.cells[0].strip().rstrip("s") in (a, a + "s") and s < len(b.cells[0]) + 1:
             continue        # its own row in an acronyms table is a definition, not a use
         uses[a] = uses.get(a, 0) + 1
         first.setdefault(a, (b, s))

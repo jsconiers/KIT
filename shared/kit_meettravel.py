@@ -138,12 +138,16 @@ def holds(evs, where, drives, buffer_min):
     return out
 
 
+def _ics(text):
+    return str(text).replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\\n").replace("\n", "\\n")
+
+
 def holds_ics(rows):
     """The holds as a calendar file to open yourself: Kit adds nothing to a calendar."""
     out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Kit//travel holds//EN"]
     for i, h in enumerate(rows, 1):
         out += ["BEGIN:VEVENT", f"UID:kit-drive-{h['s']:%Y%m%dT%H%M}-{i}@kit.invalid", f"DTSTART:{h['s']:%Y%m%dT%H%M%S}", f"DTEND:{h['e']:%Y%m%dT%H%M%S}",
-                f"SUMMARY:Drive: {h['from']} to {h['to']}", f"DESCRIPTION:{h['drive']} min drive\\, for {h['for']}. A hold Kit drafted; change or delete it as you like.", "END:VEVENT"]
+                "SUMMARY:" + _ics(f"Drive: {h['from']} to {h['to']}"), "DESCRIPTION:" + _ics(f"{h['drive']} min drive, for {h['for']}. A hold Kit drafted; change or delete it as you like."), "END:VEVENT"]
     return "\r\n".join(out + ["END:VCALENDAR"]) + "\r\n"
 
 

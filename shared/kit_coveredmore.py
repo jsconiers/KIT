@@ -228,7 +228,7 @@ def cite(key, src):
     if not who:
         blank.append("your name" if src.get("mine") else "author")
     a_full, a_apa, a_h = (who["full"], who["apa"], who["harvard"]) if who else ((f"[{blank[-1]}]",) * 3)
-    year, title = part("year", "year"), str(src.get("title") or "").strip() or "[title]"
+    year, title = part("year", "year"), part("title", "title").strip()
     t_stop = title if title[-1:] in "?!" else title + "."
     if src["kind"] == "paper":
         course = f"{src['course']}, " if src.get("course") else ""

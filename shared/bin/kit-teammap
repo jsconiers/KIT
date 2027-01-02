@@ -64,6 +64,7 @@ BIN = pathlib.Path(__file__).resolve().parent
 SHARED = BIN.parent
 sys.path.insert(0, str(SHARED))
 import kit_logs  # noqa: E402
+import kit_width  # noqa: E402
 import kit_arch as ka  # noqa: E402
 import kit_compliance as kc  # noqa: E402
 
@@ -262,7 +263,8 @@ def cmd_import(a):
                          [t.lower() for t in split_names(cell.get("tags"))], kind)
         counts[how] += 1
     if not counts["added"] and not counts["replaced"]:
-        die(f"no row in {path.name} names a system and who knows it; nothing imported")
+        die(f"no row in {path.name} names a system and who knows it; nothing imported"
+            + (f" (left out for text that looks like a credential: row {', '.join(creds[:10])})" if creds else ""))
     save_coverage(data)
     print(f"{PROG}: imported {path.name}: {counts['added']} added, {counts['replaced']} replaced"
           + (f", {skipped} row(s) skipped (no system or no one named)"
@@ -822,7 +824,7 @@ def cmd_map(a):
             print(f"{PROG}: wrote briefs/{out.name} {WORK}: {len(m['people'])} people, {len(m['over_limit'])} over the "
                   f"limit, {len(m['single_points'])} known by one person only")
         return 0
-    print(md)
+    print("\n".join(kit_width.fit([md])))
     return 0
 
 

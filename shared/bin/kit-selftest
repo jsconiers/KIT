@@ -101,14 +101,15 @@ def tests(only=None):
 
 def run_one(path, timeout):
     start = time.time()
-    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", KIT_OSV_URL="http://127.0.0.1:9")      # no test looks anything up
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1", KIT_OSV_URL="http://127.0.0.1:9",      # no test looks anything up
+               PYTHONUNBUFFERED="1")      # and what one printed before it hung is there to keep (1.10.2)
     try:
         r = subprocess.run(command(path), capture_output=True, text=True, timeout=timeout, cwd=str(path.parent),
                            env=env, encoding="utf-8", errors="replace")
         out = (r.stdout or "") + (r.stderr or "")
         status = "passed" if r.returncode == 0 else "failed"
     except subprocess.TimeoutExpired as e:
-        out = ((e.stdout or "") if isinstance(e.stdout, str) else "") + f"\n(no result after {timeout} s)"
+        out = "".join(x if isinstance(x, str) else (x or b"").decode("utf-8", "replace") for x in (e.stdout, e.stderr)) + f"\n(no result after {timeout} s)"      # bytes, even with text=True (1.10.2)
         status = "timed out"
     except OSError as e:
         out, status = f"couldn't start: {e}", "failed"
@@ -274,7 +275,12 @@ def cmd_dates(a):
     import kit_awkward
     import kit_schedule
     shared = pathlib.Path(__file__).resolve().parent.parent
-    rep = kit_awkward.report(shared, a.year or now().year, kit_schedule.jobs())
+    try:
+        jobs = kit_schedule.jobs()
+    except kit_schedule.Stop as x:
+        print(f"kit-selftest: {x}", file=sys.stderr)
+        return 1
+    rep = kit_awkward.report(shared, a.year or now().year, jobs)
     if a.json:
         print(json.dumps(rep, indent=1))
         return 1 if rep["problems"] else 0

@@ -3,6 +3,10 @@
 
   cmd_pages     kit-author pages "TITLE": each page reference kept with a few words from the page it points to, found again in the new layout
   cmd_figures   kit-author figures "TITLE": each figure's source file, caption, and wanted size, with what its file says and the ones missing
+  match(pages, off, refs)          what a new layout says of each reference, as evidence: nothing printed, nothing kept (1.10.2)
+  from_captions(rows, title, blocks)    what a manuscript's captions would add or change, the same way
+  measure(got, size, dpi)          a picture's dpi and shape at its printed size
+  _keep(path, d, edits)            the one place either list is saved: the additions, changes, and drops you approved
   image(path)   {"w", "h", "dpi"} of a PNG or JPEG from its own header, None for what it doesn't say, or {} for a file Kit can't read that way
 
 Words are matched as they're printed, without their punctuation. Standard library only (a PDF's pages need Poppler's pdftotext).
@@ -19,6 +23,20 @@ from kit_authormore import _blocks, _book, _title
 PAGES = 'kit-author pages "TITLE" [add "WHERE IT SAYS SO" PAGE "WORDS FROM THAT PAGE" | drop N | check NEW-LAYOUT [--page-one N] [--write]]'
 FIGURES = ('kit-author figures "TITLE" [add "Figure 3" --caption "..." [--file PICTURE] [--size "4 x 3 in"] [--dpi 300] [--credit TEXT] | captions MANUSCRIPT | drop N] [--write]')
 CAPTION = re.compile(r"(?i)^\s*((?:figure|fig\.|map|chart|table|plate|illustration|photo)\s+[a-z]?\d+(?:[.\-]\d+)?[a-z]?)\s*[.:\u2013\u2014]\s*(\S.*)$", re.S)
+
+
+# ------------------------------------------------------------------ the one writer
+def _keep(path, d, edits):
+    """EDITS, in order: ("add", row) for a new row, which gets its number here, ("set", row, {field: value}), and ("drop", row)."""
+    for what, r, *new in edits:
+        if what == "add":
+            r["id"] = desk.new_id(d)
+            d["rows"].append(r)
+        elif what == "set":
+            r.update(new[0])
+        else:
+            desk.drop(d, r)
+    desk.save(path, d, "kit-author")
 
 
 # ------------------------------------------------------------------ page references after a new layout
@@ -55,6 +73,18 @@ def _found(text, starts, words):
         at += 1
 
 
+def match(pages, off, refs):
+    """[{"ref", "sheets": where its words begin, "is": "same", "moved", "twice" or "gone", "page": the page to change it to}], by page. OFF is how
+    many sheets come before page 1. Only a reference found once has a page to offer: None for one before page 1, and for one that's in doubt."""
+    text, starts = _joined(pages)
+    out = []
+    for r in sorted(refs, key=lambda r: (r["page"], r["id"])):
+        at = _found(text, starts, r["words"])
+        how = "gone" if not at else "twice" if len(at) > 1 else "same" if at[0] - off == r["page"] else "moved"
+        out.append({"ref": r, "sheets": at, "is": how, "page": at[0] - off if how == "moved" and at[0] > off else None})
+    return out
+
+
 def _ref(r):
     return f"{r['id']}. {r['where']}: page {r['page']}, \"{kd.clip(r['words'], 70)}\""
 
@@ -73,14 +103,13 @@ def cmd_pages(argv):
             raise desk.Fail("four words or more from the page it points to, as they're printed: fewer turn up in more than one place")
         if len(words) > 200:
             raise desk.Fail("a few words are enough: 200 characters at most")
-        d["rows"].append({"id": desk.new_id(d), "book": title, "where": " ".join(rest[1].split())[:80], "page": page, "words": words, "on": kd.today().isoformat()})
-        desk.save(path, d, "kit-author")
-        print(_ref(d["rows"][-1]))
+        r = {"id": None, "book": title, "where": " ".join(rest[1].split())[:80], "page": page, "words": words, "on": kd.today().isoformat()}
+        _keep(path, d, [("add", r)])
+        print(_ref(r))
         return 0
     if rest[:1] == ["drop"] and len(rest) == 2:
         r = desk.find(mine, rest[1], "page reference", "where")
-        desk.drop(d, r)
-        desk.save(path, d, "kit-author")
+        _keep(path, d, [("drop", r)])
         print(f"Dropped: {r['where']}")
         return 0
     if rest[:1] == ["check"] and len(rest) == 2:
@@ -90,30 +119,21 @@ def cmd_pages(argv):
         off = int(desk.number(first, "--page-one", 1, len(pages), True)) - 1 if first else printed_offset(pages)
         if off is None:
             raise desk.Fail("Kit can't tell the printed page numbers in that layout: --page-one N, the sheet whose printed number is 1")
-        text, starts = _joined(pages)
         name = lambda s: f"page {s - off}" if s > off else f"sheet {s}, before page 1"  # noqa: E731
-        moved, twice, gone, same = [], [], [], 0
-        for r in sorted(mine, key=lambda r: (r["page"], r["id"])):
-            at = _found(text, starts, r["words"])
-            if not at:
-                gone.append(f"  {_ref(r)}")
-            elif len(at) > 1:
-                twice.append(f"  {_ref(r)}\n     now on {', '.join(name(s) for s in at)}")
-            elif at[0] - off != r["page"]:
-                moved.append((r, at[0]))
-            else:
-                same += 1
-        for head, rows in (("Change these", [f"  {r['id']}. {r['where']}: page {r['page']} is now {name(s)}" for r, s in moved]), ("Found more than once: keep more of the words, or look", twice),
-                           ("Not found: the words changed, or were cut", gone)):
+        got = {"same": [], "moved": [], "twice": [], "gone": []}
+        for x in match(pages, off, mine):
+            got[x["is"]].append(x)
+        same, moved, twice, gone = got.values()
+        for head, rows in (("Change these", [f"  {x['ref']['id']}. {x['ref']['where']}: page {x['ref']['page']} is now {name(x['sheets'][0])}" for x in moved]),
+                           ("Found more than once: keep more of the words, or look", [f"  {_ref(x['ref'])}\n     now on {', '.join(name(s) for s in x['sheets'])}" for x in twice]),
+                           ("Not found: the words changed, or were cut", [f"  {_ref(x['ref'])}" for x in gone])):
             if rows:
                 print(f"{head} ({len(rows)}):\n" + "\n".join(rows))
-        print(f"{title}: {desk.plural(len(mine), 'page reference')} against {pathlib.Path(rest[1]).name} ({len(pages)} pages): {same} the same, {len(moved)} moved, {len(twice)} found more than once, {len(gone)} not found.")
+        print(f"{title}: {desk.plural(len(mine), 'page reference')} against {pathlib.Path(rest[1]).name} ({len(pages)} pages): {len(same)} the same, {len(moved)} moved, {len(twice)} found more than once, {len(gone)} not found.")
         if write:
-            kept = [(r, s) for r, s in moved if s > off]
-            for r, s in kept:
-                r["page"] = s - off
+            kept = [("set", x["ref"], {"page": x["page"]}) for x in moved if x["page"]]
             if kept:
-                desk.save(path, d, "kit-author")
+                _keep(path, d, kept)
             print(f"Kept {desk.plural(len(kept), 'new page')} here. Your manuscript wasn't changed: put each one in it yourself.")
         elif moved:
             print("Change them in the manuscript yourself; --write keeps the new pages here for the next layout.")
@@ -138,7 +158,7 @@ def image(path):
     if raw[:8] == b"\x89PNG\r\n\x1a\n" and raw[12:16] == b"IHDR":
         out, at = {"w": n(16, 4), "h": n(20, 4), "dpi": None}, 8
         while at + 12 <= len(raw) and raw[at + 4:at + 8] not in (b"IDAT", b"IEND"):
-            if raw[at + 4:at + 8] == b"pHYs" and raw[at + 16] == 1 and n(at + 8, 4):
+            if raw[at + 4:at + 8] == b"pHYs" and raw[at + 16:at + 17] == b"\x01" and n(at + 8, 4):
                 out["dpi"] = round(n(at + 8, 4) * 0.0254)
             at += 12 + n(at, 4)
         return out
@@ -169,6 +189,14 @@ def _size(text):
     return float(m.group(1)) * (1 if a == b else PER[b] / PER[a]), float(m.group(3)), b
 
 
+def measure(got, size, dpi):
+    """{"dpi": what the picture GOT comes to at the printed SIZE, "small": under the DPI wanted, "shape": not the size's shape}"""
+    w, h, unit = _size(size)
+    per = PER[unit]
+    real = round(min(got["w"] * per / w, got["h"] * per / h))
+    return {"dpi": real, "small": real < dpi, "shape": abs(got["w"] / got["h"] - w / h) > .03 * w / h}
+
+
 def _look(r):
     """([what the file says], [what's wrong]) for one figure."""
     said, wrong = [], []
@@ -182,15 +210,42 @@ def _look(r):
         return [f"{p.suffix.lstrip('.').upper() or 'this kind of'} file: Kit can't read its size, so open it to check"], wrong
     said.append(f"{got['w']} x {got['h']} pixels" + (f", {got['dpi']} dpi by its own tag" if got["dpi"] else ", and the file doesn't say its dpi"))
     if r["size"]:
-        w, h, unit = _size(r["size"])
-        per = PER[unit]
-        real = round(min(got["w"] * per / w, got["h"] * per / h))
-        said.append(f"{real} dpi at {r['size']}")
-        if real < r["dpi"]:
+        at = measure(got, r["size"], r["dpi"])
+        said.append(f"{at['dpi']} dpi at {r['size']}")
+        if at["small"]:
             wrong.append(f"TOO SMALL for {r['dpi']} dpi at that size")
-        if abs(got["w"] / got["h"] - w / h) > .03 * w / h:
+        if at["shape"]:
             wrong.append("its shape isn't the wanted size's: it will be cropped or need a new size")
     return said, wrong
+
+
+NEW = {"file": "", "caption": "", "size": "", "dpi": 300, "credit": ""}
+
+
+def _label(s):
+    return re.sub(r"(?i)^fig\.\s*", "Figure ", " ".join(s.split()))[:40]
+
+
+def from_captions(rows, title, blocks):
+    """The edits a manuscript's captions ask for: a figure not on the list yet, or one whose caption reads differently now."""
+    have, edits = {}, []
+    for r in rows:
+        if r["book"] == title:
+            have.setdefault(r["name"].lower(), [r, r["caption"]])
+    for b in blocks:
+        m = CAPTION.match(b.text)
+        if not m or len(b.text) > 400:                # a paragraph that long is the book's text, not a caption
+            continue
+        name, text = _label(m.group(1)), " ".join(m.group(2).split())
+        now = have.get(name.lower())
+        if not now:
+            r = dict(NEW, id=None, book=title, name=name, caption=text)
+            have[name.lower()] = [r, text]
+            edits.append(("add", r))
+        elif now[1] != text:
+            now[1] = text
+            edits.append(("set", now[0], {"caption": text}))
+    return edits
 
 
 def cmd_figures(argv):
@@ -200,44 +255,27 @@ def cmd_figures(argv):
         raise desk.Fail(FIGURES)
     title, rest = _title(argv[0]), argv[1:]
     path, d = _book("figures", bool(rest))
-    label = lambda s: re.sub(r"(?i)^fig\.\s*", "Figure ", " ".join(s.split()))[:40]  # noqa: E731
     mine = [r for r in d["rows"] if r["book"] == title]
-    new = {"file": "", "caption": "", "size": "", "dpi": 300, "credit": ""}
     if rest[:1] == ["add"] and len(rest) == 2:
-        r = next((r for r in mine if r["name"].lower() == label(rest[1]).lower()), None)
+        r = next((r for r in mine if r["name"].lower() == _label(rest[1]).lower()), None)
         if size:
             _size(size)
         n = int(desk.number(dpi, "--dpi", 72, 2400, True)) if dpi else None
-        if not r:
-            if not caption:
-                raise desk.Fail("a new figure needs its --caption, as it will be printed")
-            r = dict(new, id=desk.new_id(d), book=title, name=label(rest[1]))
-            d["rows"].append(r)
-        for k, v in (("file", str(pathlib.Path(f).expanduser().resolve()) if f else None), ("caption", caption and " ".join(caption.split())[:500]), ("size", size and " ".join(size.split())), ("dpi", n), ("credit", credit and " ".join(credit.split())[:120])):
-            if v is not None:
-                r[k] = v
-        desk.save(path, d, "kit-author")
+        if not r and not caption:
+            raise desk.Fail("a new figure needs its --caption, as it will be printed")
+        given = {"file": str(pathlib.Path(f).expanduser().resolve()) if f else None, "caption": caption and " ".join(caption.split())[:500], "size": size and " ".join(size.split()), "dpi": n,
+                 "credit": credit and " ".join(credit.split())[:120]}
+        edits = [] if r else [("add", dict(NEW, id=None, book=title, name=_label(rest[1])))]
+        _keep(path, d, edits + [("set", r or edits[0][1], {k: v for k, v in given.items() if v is not None})])
     elif rest[:1] == ["captions"] and len(rest) == 2:
-        added = changed = 0
-        for b in _blocks(rest[1]):
-            m = CAPTION.match(b.text)
-            if not m or len(b.text) > 400:                # a paragraph that long is the book's text, not a caption
-                continue
-            name, text = label(m.group(1)), " ".join(m.group(2).split())
-            r = next((r for r in d["rows"] if r["book"] == title and r["name"].lower() == name.lower()), None)
-            if not r:
-                d["rows"].append(dict(new, id=desk.new_id(d), book=title, name=name, caption=text))
-                added += 1
-            elif r["caption"] != text:
-                r["caption"] = text
-                changed += 1
-        if added or changed:
-            desk.save(path, d, "kit-author")
+        edits = from_captions(d["rows"], title, _blocks(rest[1]))
+        if edits:
+            _keep(path, d, edits)
+        added, changed = (sum(e[0] == what for e in edits) for what in ("add", "set"))
         print(f"{desk.plural(added, 'figure')} added and {desk.plural(changed, 'caption')} changed from {pathlib.Path(rest[1]).name}: only lines like \"Figure 3. Caption\" are read, and nothing else of it is kept.")
     elif rest[:1] == ["drop"] and len(rest) == 2:
         r = desk.find(mine, rest[1], "figure")
-        desk.drop(d, r)
-        desk.save(path, d, "kit-author")
+        _keep(path, d, [("drop", r)])
         print(f"Dropped {r['name']}. Its file is where it was.")
     elif rest:
         raise desk.Fail(FIGURES)

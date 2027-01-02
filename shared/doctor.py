@@ -244,7 +244,7 @@ def check_runs():
                 mode = e.group(1)
             elif line.startswith("== text failed") and mode:
                 issues.append(f"{day:%a %d-%b} {mode}: text didn't send")
-            elif line.startswith("== sent failure notice") and mode:
+            elif line.startswith(("== sent failure notice", "== delivery failed: the failure notice")) and mode:
                 issues.append(f"{day:%a %d-%b} {mode}: run didn't finish")
             elif line.startswith("== delivered") and mode:
                 # A later run of the same kind that day succeeded, so drop that day's failure for it.
@@ -1062,8 +1062,9 @@ def check_mcp_launch(home=None, env=None):
 def check_servers():
     code, out = run([str(HOME / ".local/bin/claude"), "mcp", "list"], timeout=180)
     bad = [ln.split(":")[0] for ln in out.splitlines() if "✗" in ln or "Failed" in ln]
-    check(code == 0 and not bad, "MCP servers", "all connected", "not connecting: " + ", ".join(bad),
-          "warn")
+    last = next((ln.strip() for ln in reversed(out.splitlines()) if ln.strip()), "it said nothing")
+    check(code == 0 and not bad, "MCP servers", "all connected", "not connecting: " + ", ".join(bad) if bad else
+          f"`claude mcp list` failed (exit {code}), so which ones connect isn't known: {last[:160]}", "warn")
 
 
 def check_guard():

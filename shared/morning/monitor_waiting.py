@@ -25,6 +25,7 @@ warning on standard error. Drafts only: Kit never sends any of them.
 """
 import argparse
 import datetime as dt
+import hashlib
 import os
 import pathlib
 import re
@@ -210,14 +211,18 @@ def problems(kit, cfg=None, now=None, deadline=None):
     now = now or dt.datetime.now()
     max_days = cfg.number("WAITING_MAX_DAYS", 7) if cfg else 7
     steps = ladder(cfg)
-    out = {}
-    for it in items(kit, cfg):
+    out, found = {}, items(kit, cfg)
+    slugs = [slug(it["title"]) for it in found]
+    for it in found:
         if not it["date"]:
             continue
         days = (now.date() - it["date"]).days
         if days <= max_days:
             continue
-        key = f"waiting:{slug(it['title'])}"
+        name = slug(it["title"])
+        if slugs.count(name) > 1:            # two long titles that start alike each get an alert and a draft (1.10.2)
+            name += "-" + hashlib.sha256(it["title"].encode("utf-8")).hexdigest()[:6]
+        key = f"waiting:{name}"
         title = re.sub(r"[`*]", "", it["title"]).strip()
         p = {"type": it["type"], "item": title, "days": days, "date": it["date"].isoformat(),
              "reason": f"{title}: waiting {days} days (since {it['date'].strftime('%d-%b-%Y')})"}
@@ -225,8 +230,8 @@ def problems(kit, cfg=None, now=None, deadline=None):
             step = step_for(days, steps)
             p["step"] = step
             p["step_text"] = step_text(step, steps, it["date"])
-            p["draft"] = f"briefs/followups/{slug(it['title'])}.md"
-            p["draft_alt"] = f"briefs/followups/{slug(it['title'])}-step{step}.md"
+            p["draft"] = f"briefs/followups/{name}.md"
+            p["draft_alt"] = f"briefs/followups/{name}-step{step}.md"
             p["draft_text"] = draft_text(it, now.date(), step, steps)
         else:
             p["file"] = it["file"]

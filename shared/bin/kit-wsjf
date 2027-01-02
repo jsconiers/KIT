@@ -37,6 +37,7 @@ demands/REGISTER.md in the library root, or the Register line in memory/context/
 [work]; no model call. KIT_TODAY sets the day (tests).
 """
 import argparse
+import datetime as dt
 import json
 import os
 import pathlib
@@ -45,6 +46,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_mdtable  # noqa: E402
+import kit_width  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 CLOSED = re.compile(r"(?i)^(?:closed|resolved|cancell?ed|completed?|done|rejected|withdrawn)\b")
@@ -214,7 +216,7 @@ def score(path):
                     "wsjf": round((v + t + r) / s, 2), "due": kd.fmt(due) if due else "", "_due": due,
                     "size_guess": guess, "order": row["_order"],
                     "why": {"value": vwhy, "time": twhy, "risk": rwhy, "size": swhy}})
-    out.sort(key=lambda e: (-e["wsjf"], e["_due"] or kd.today().replace(year=9999), e["order"]))
+    out.sort(key=lambda e: (-e["wsjf"], e["_due"] or dt.date.max, e["order"]))
     for i, e in enumerate(out, 1):
         e["rank"] = i
     # The register's own order: by priority rank, then date, then row; how far each moved.
@@ -222,7 +224,7 @@ def score(path):
         p = (e["priority"] or "").lower()
         return (1 if re.search(r"\b(?:p?1|high|critical|urgent|top)\b", p) else
                 2 if re.search(r"\b(?:p?2|medium|normal)\b", p) else 3 if p else 4)
-    for i, e in enumerate(sorted(out, key=lambda e: (pri(e), e["_due"] or kd.today().replace(year=9999),
+    for i, e in enumerate(sorted(out, key=lambda e: (pri(e), e["_due"] or dt.date.max,
                                                      e["order"])), 1):
         e["was"] = i
         e["moved"] = e["was"] - e["rank"]
@@ -299,6 +301,9 @@ def main(argv):
         return 1
     items = score(path)
     if a.cmd == "explain":
+        if not (a.number or "").strip("[]` "):
+            print("kit-wsjf: explain takes a demand's number: kit-wsjf explain DMND0001", file=sys.stderr)
+            return 2
         e = next((x for x in items if x["number"] == (a.number or "").strip("[]` ")), None)
         if not e:
             print(f"kit-wsjf: no open demand {a.number} in {path.name}")
@@ -318,7 +323,7 @@ def main(argv):
     if a.write:
         out = kd.write(kd.BRIEFS / f"wsjf-{kd.today().isoformat()}.md", text)
         print(f"kit-wsjf: saved {out}")
-    print(text if not a.top else "\n".join(table(items, a.top)))
+    print("\n".join(kit_width.fit([text] if not a.top else table(items, a.top))))
     return 0
 
 

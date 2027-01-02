@@ -17,7 +17,6 @@ import re
 
 SKILLS, HOOKS = "@skills", "@hooks"
 LABELS = {SKILLS: "Skills", HOOKS: "Hooks"}
-MAX_FILES, MAX_BYTES = 400, 20_000_000
 SKIP = {".git", "node_modules", "__pycache__", ".in_use"}
 
 
@@ -30,20 +29,20 @@ def _json(p):
 
 
 def folder_digest(folder):
-    h, n, size = hashlib.sha256(), 0, 0
+    h = hashlib.sha256()
     for base, dirs, files in os.walk(folder):
         dirs[:] = sorted(d for d in dirs if d not in SKIP)
         for f in sorted(files):
-            if f == ".DS_Store" or n >= MAX_FILES:
+            if f == ".DS_Store":
                 continue
             p = pathlib.Path(base) / f
             h.update(p.relative_to(folder).as_posix().encode() + b"\0")
             try:
-                size += p.stat().st_size
-                h.update(p.read_bytes() if size <= MAX_BYTES else str(p.stat().st_size).encode())
+                with open(p, "rb") as fh:                     # all of it, in pieces: past 20 MB only a file's size was looked at (1.10.2)
+                    for piece in iter(lambda: fh.read(1 << 20), b""):
+                        h.update(piece)
             except OSError:
                 h.update(b"?")
-            n += 1
     return h.hexdigest()[:16]
 
 

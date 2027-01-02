@@ -132,10 +132,7 @@ def cmd_tracked(ti, argv):
     import kit_undo
     kit_undo.none("it only reads")
     as_json = desk.flag(argv, "--json")
-    a, b = rev._span(argv, 60)
-    days_opt = desk.opt(argv, "--days")
-    if days_opt:
-        a = b - dt.timedelta(days=int(desk.number(days_opt, "--days", 5, 730, True)))
+    a, b = rev.span_days(argv, 60)
     if argv:
         raise desk.Fail("kit-tradeinsights rule tracked [--days 60 | --month YYYY-MM | --from D --to D] [--json]")
     if not ti.JOURNAL.is_dir():

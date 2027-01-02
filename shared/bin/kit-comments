@@ -206,7 +206,10 @@ def strip_word(src, dest, remove_all=False):
             x = re.sub(rf'<{px}:commentExtensible\b[^>]*\b{px}:durableId="{dq}"[^>]*/>', "", x)
             x = re.sub(rf'<{px}:commentExtensible\b[^>]*\b{px}:durableId="{dq}"[^>]*>.*?</{px}:commentExtensible>',
                        "", x, flags=re.S)
-        ET.fromstring(x.encode("utf-8"))
+        try:
+            ET.fromstring(x.encode("utf-8"))
+        except ET.ParseError as e:
+            raise Stop(f"word/commentsExtensible.xml is damaged, or stripping would damage it ({e}); nothing written") from None
         changed["word/commentsExtensible.xml"] = x.encode("utf-8")
     parts.update(changed)
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -387,18 +390,16 @@ def harvest(project, files, today):
     rows, order = read_tracker(project / TRACKER)
     seen, docs_read, changes = set(), set(), {"new": [], "state": [], "gone": [], "reworded": []}
     # every thread that's still there word for word, so a reworded one is never taken for one of them
-    still = set()
+    still, unread = set(), []
     for f in docs:
         try:
             still |= {thread_key(family(f)[0], c) for c in comments_of(f)}
-        except Stop:
-            continue
+        except Stop as e:
+            unread.append((f, str(e)))
+    docs = [f for f in docs if f not in [u for u, _ in unread]]
     for f in docs:
         name, _ver = family(f)
-        try:
-            cs = comments_of(f)
-        except Stop:
-            continue
+        cs = comments_of(f)
         docs_read.add(name.lower())
         ids = {c["id"] for c in cs}
         tops = [c for c in cs if not c["parent"] or c["parent"] not in ids]
@@ -444,7 +445,7 @@ def harvest(project, files, today):
             changes["gone"].append((k, r.get("State", "")))
             r["State"] = "gone"
             r["Updated"] = today
-    return rows, order, changes, docs
+    return rows, order, changes, docs, unread
 
 
 def cmd_harvest(a):
@@ -453,14 +454,16 @@ def cmd_harvest(a):
     for f in a.files or []:
         files.append(dtx.find_doc(project, f))
     today = kit_day.today().isoformat()
-    rows, order, ch, docs = harvest(project, files, today)
+    rows, order, ch, docs, unread = harvest(project, files, today)
+    for f, why in unread:                                 # never seen, so not "no comments" (1.10.2)
+        print(f"{PROG}: {f.name} wasn't read, so its comments aren't here: {why}", file=sys.stderr)
     path = project / TRACKER
     counts = {}
     for k in order:
         st = rows[k].get("State", "")
         counts[st] = counts.get(st, 0) + 1
     if a.json:
-        print(json.dumps({"tracker": str(path), "documents": [str(d) for d in docs],
+        print(json.dumps({"tracker": str(path), "documents": [str(d) for d in docs], "unreadable": [str(f) for f, _ in unread],
                           "rows": [rows[k] for k in order], "changes": ch, "written": bool(a.write)}, indent=2,
                          ensure_ascii=False))
     else:

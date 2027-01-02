@@ -218,7 +218,7 @@ def asks_the_time(tool):
     clock = __import__("re").compile(r"\.now\(|time\.time\(|time\.localtime|KIT_NOW|utcnow|time\.monotonic")
     below = {"kit_save", "kit_day", "kit_args", "kit_runconfig", "kit_lock", "kit_call", "kit_closed", "kit_logs", "kit_mdtable", "kit_recur", "kit_read", "kit_shown", "kit_discreet", "kit_opts",
              "kit_untrusted", "kit_undo", "kit_ledger", "kit_runs", "kit_halfway", "kit_stuck", "kit_steps", "kit_holds", "kit_records", "kit_sharing", "kit_limits", "kit_formats", "kit_daily",
-             "kit_queue", "kit_costs", "kit_libtext", "kit_libsearch", "kit_drafts", "kit_spoken", "kit_producers", "kit_audience", "kit_privacy", "kit_apps"}      # stamps and logs, not answers
+             "kit_queue", "kit_costs", "kit_libtext", "kit_libsearch", "kit_drafts", "kit_spoken", "kit_producers", "kit_audience", "kit_privacy", "kit_apps", "kit_xlsx"}      # stamps and logs, not answers
     todo, seen, hits = [tool], set(), []
     while todo:
         f = todo.pop()

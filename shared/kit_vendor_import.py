@@ -2,6 +2,7 @@
 import csv
 import difflib
 import io
+import posixpath
 import re
 import xml.etree.ElementTree as ET
 import zipfile
@@ -80,7 +81,7 @@ def xlsx_tables(path):
                 rid = next((v for k, v in el.attrib.items() if local(k) == "id"), None)
                 t = targets.get(rid, "")
                 if t:
-                    sheets.append(t.lstrip("/") if t.startswith("/") else "xl/" + t)
+                    sheets.append(posixpath.normpath(posixpath.join("/xl", t)).lstrip("/"))
         tables = []
         for name in sheets:
             sheet = zip_part(z, name, what)

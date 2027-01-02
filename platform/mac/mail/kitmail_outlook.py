@@ -104,7 +104,7 @@ from kit_ics import (Clock, ical_events, ical_lines, ical_one, ical_prop, ical_s
                      utc_offset, WINDOWS_ZONES, WINDOWS_ZONES_LC, zone_label, zone_named)
 # what every part of the Outlook reader stands on (1.9.8)
 from outlook_base import (_top, BUNDLE, CAL_CONFIG, clock_range, excluded, exclusions, Fail, HOME, INSTALL, LAST, MAIL_CONFIG, MONTHS, parse_day, records, RS, RUN_CONFIG,  # noqa: E402,F401
-                          setting, split_acct, this_day, TIMEOUT, UNTRUSTED, US, window, working_hours)
+                          say_failed, setting, split_acct, this_day, TIMEOUT, UNTRUSTED, US, window, without_failed, working_hours)
 # the AppleScript Outlook is asked with, and the asking (1.9.8)
 from outlook_script import as_list, EVRECORD, HELPERS, osascript, q, script_accounts, script_calendar, script_check, script_draft, script_list, script_read, script_series  # noqa: E402,F401
 # the calendar read from Outlook: events, repeating meetings, free time and clashes (1.9.8)
@@ -117,13 +117,17 @@ def listing(folder, hours, unread, limit, words=None, timefield="time received")
     ex = exclusions(MAIL_CONFIG, "mail")
     raw = osascript(script_list(folder, hours, unread, limit, words, timefield))
     out = []
-    for mid, acct, frm, to, subj, when, read, flag in records(raw, 8):
+    rows, failed = without_failed(records(raw, 8), ex, "mail")
+    for mid, acct, frm, to, subj, when, read, flag in rows:
         nm, em = split_acct(acct)
         if ex and (not (nm or em) or excluded([nm, em], ex)):
             continue                     # an excluded account's, or one whose account can't be told: left out
         out.append({"id": mid, "account": nm, "from": frm, "to": to, "subject": subj, "received": when,
                     "read": read == "true", "flagged": flag.strip() == "not completed"})
     out.sort(key=lambda m: m["received"], reverse=True)
+    say_failed(failed, "mail", not out)
+    if len(out) > limit:                 # a list that stops at its limit says so (1.10.2)
+        print(f"kitmail: only the newest {limit} are listed; --limit {min(1000, limit * 4)} lists more", file=sys.stderr)
     return out[:limit]
 
 
@@ -151,7 +155,7 @@ def show_listing(msgs, text, sent=False):
             who += f" +{more}" if more > 0 else ""
         else:
             who = re.sub(r"\s*<[^>]*>", "", m["from"]).strip() or m["from"]
-        print(f"{' ' if m['read'] else '*'} {i:>2}  {short_when(m['received']):<12}  {who[:28]:<28}  {m['subject']}")
+        print(f"{' ' if m['read'] else '*'} {i:>2}  {short_when(m['received']):<12}  {who[:28]:<28}  {' '.join(m['subject'].split())}")
 
 
 def resolve_id(arg_id, number):
@@ -295,7 +299,8 @@ def main(argv):
             show_listing(listing(folder, days * 24, False, limit, [words, *also],
                                  "time sent" if folder == "sent" else "time received"), text, sent=folder == "sent")
         elif cmd in ("read", "sent-read"):
-            mid = resolve_id(opt(args, "--id"), args.pop(0) if args and args[0].isdigit() else None)
+            by_id = opt(args, "--id")
+            mid = resolve_id(by_id, args.pop(0) if not by_id and args and args[0].isdigit() else None)
             m = message(mid)
             if text or cmd == "sent-read":
                 print(as_text(m), end="")

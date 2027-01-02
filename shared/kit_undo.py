@@ -615,6 +615,9 @@ def prune(kit=None, days=None, keep=KEEP):
     for i, name in enumerate(names):
         stale = i >= keep or name[:15] < floor or name[:15] < (dt.datetime.now() - dt.timedelta(days=1)).strftime("%Y%m%d-%H%M%S") \
             and not os.path.exists(os.path.join(top, name, "entry.json"))
+        if stale and not os.path.exists(os.path.join(top, name, "entry.json")):      # its program may be running still (1.10.2)
+            pid = name.rpartition("-")[2]
+            stale = not pid.isdigit() or _gone(pid, name, name[:15] < floor)
         if stale:
             shutil.rmtree(os.path.join(top, name), ignore_errors=True)
             n += not os.path.exists(os.path.join(top, name))

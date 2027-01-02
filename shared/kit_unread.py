@@ -54,6 +54,8 @@ def signs(kit, days, today, rows, home=None):
             day = dt.date.fromtimestamp(r.get("t", 0))
             if day >= since:
                 more[r["section"].lower()] = day.isoformat()
+    about = {r["name"]: set(re.findall(r"[a-z]{4,}", (r.get("about") or "").lower())) for r in rows}
+    near = {t: max((len(w & set(re.findall(r"[a-z]{4,}", t))) for w in about.values()), default=0) for t in more}      # the closest fit (1.10.2): one shared word was a sign for every section with it
     for r in rows:
         name, last = r["name"], []
         cmd = r.get("command") or ""
@@ -61,13 +63,12 @@ def signs(kit, days, today, rows, home=None):
             last.append((ran[cmd], f"you ran {cmd}"))
         if r.get("used") and r["used"] >= since.isoformat():
             last.append((r["used"], "its desk changed"))
-        words = set(re.findall(r"[a-z]{4,}", (r.get("about") or "").lower()))
         # A question counts for the section kit-why named in its answer (1.9.7). Before it kept that, the section's name was looked for in
         # the question, anywhere, so "three updates" was a sign for a section called dates: now a whole word, and only for days with no answer on record.
         own = re.sub(r"^\d+-", "", name)
         last += [(d, "you asked where a line came from") for d in named.get(name, ())]
         last += [(d, "you asked where a line came from") for d, ln in asked if (not since_log or d < since_log) and re.search(rf"(?<![a-z0-9]){re.escape(own)}(?![a-z0-9])", ln)]
-        last += [(d, "you asked for more of it") for t, d in more.items() if words & set(re.findall(r"[a-z]{4,}", t))]
+        last += [(d, "you asked for more of it") for t, d in more.items() if near[t] and len(about[name] & set(re.findall(r"[a-z]{4,}", t))) == near[t]]
         if last:
             out[name] = max(last)
     return out

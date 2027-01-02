@@ -184,11 +184,13 @@ table.kplain th[scope=row]{font-weight:600}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 """
 
+GONE = "No answer. This page has probably stopped: run kit-settings ui again."
+
 JS = (r"""
 (function(){var csrf=document.querySelector('meta[name=kit-csrf]').content;
 function post(path,body){return fetch(path,{method:'POST',credentials:'same-origin',
 headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body||{})})
-.then(function(r){return r.json().then(function(j){j.status=r.status;return j;});});}
+.then(function(r){return r.json().then(function(j){j.status=r.status;return j;});}).catch(function(){return {ok:false,gone:true,error:'%GONE%'};});}
 function $(s,r){return (r||document).querySelector(s);}
 function $$(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s));}
 function el(t,cls,txt){var x=document.createElement(t);if(cls)x.className=cls;if(txt!=null)x.textContent=txt;return x;}
@@ -223,6 +225,9 @@ document.addEventListener('change',function(ev){var t=ev.target,it=item(t);if(is
 else if(it&&t.hasAttribute('data-pill')){$('.kin',it).value=$$('[data-pill]:checked',it).map(function(c){return c.value;}).join(' ');check(it);}
 else if(it&&t.hasAttribute('data-hour')){hours(it);}});
 function hours(it){var h=$$('[data-hour]',it),a=h[0].value,b=h[1].value;if(!!a!==!!b)return;$('.kin',it).value=a?a+'-'+b:'';check(it);}
+document.addEventListener('focusout',function(ev){var t=ev.target,it=t.hasAttribute&&t.hasAttribute('data-hour')&&item(t),to=ev.relatedTarget;if(!it)return;
+if(to&&it.contains(to)&&(to.hasAttribute('data-hour')||to.getAttribute('data-act')))return;var h=$$('[data-hour]',it);
+if(!h[0].value!==!h[1].value){invalid[it.getAttribute('data-id')]=1;$('.kerr',it).textContent='Fill in both times, or press None.';it.classList.add('kbad');refreshBar();}});
 document.addEventListener('input',function(ev){var t=ev.target;if(!t.hasAttribute||!t.hasAttribute('data-was'))return;
 var b=$('button',t.parentNode);b.hidden=!t.value||t.value===t.getAttribute('data-was');b.removeAttribute('data-sure');b.textContent='Change';});
 window.addEventListener('beforeunload',function(ev){if(Object.keys(pending).length){ev.preventDefault();ev.returnValue='';}});
@@ -310,7 +315,8 @@ if(!j.ok){o.appendChild(el('div','kmsg bad',j.error||'Refused'));}else{var u=el(
 var add=/^  \+ /.test(t),cut=/^  - /.test(t);var li=el('li',add?'kadd':(cut?'kcut':null),add?'Added: '+t.slice(4):(cut?'Gone: '+t.slice(4):t));u.appendChild(li);});o.appendChild(u);}
 rvw.appendChild(o);o.setAttribute('tabindex','-1');o.focus();});return;}
 if(act==='batch-close'){rvw.hidden=true;rvw.textContent='';return;}
-if(act==='batch-apply'){b.disabled=true;post('/api/batch/apply',{changes:changes()}).then(function(j){rvw.textContent='';rvw.hidden=false;
+if(act==='batch-apply'){b.disabled=true;post('/api/batch/apply',{changes:changes()}).then(function(j){
+if(j.gone){b.disabled=false;rvw.appendChild(el('div','kmsg bad',j.error));return;}rvw.textContent='';rvw.hidden=false;
 rvw.appendChild(el('div','kmsg'+(j.ok?'':' bad'),j.message||j.error||'Refused'));
 (j.results||[]).forEach(function(r){rvw.appendChild(el('div','kmsg'+(r.ok?'':' bad'),r.label+': '+(r.ok?'saved':r.error)));});
 if(j.ok){pending={};invalid={};setTimeout(function(){location.reload();},1600);}});return;}
@@ -334,7 +340,7 @@ window.addEventListener('hashchange',function(){if(!searching())open(location.ha
 var h0=(location.hash||'').slice(1);if(h0==='kwiz'){h0='setup';if(history.replaceState)history.replaceState(null,'','#setup');}
 $$('.kin').forEach(sync);open(h0,false);refreshBar();filter();
 })();
-""").replace("%STOP%", json.dumps(sorted(kg.STOP)))
+""").replace("%GONE%", GONE).replace("%STOP%", json.dumps(sorted(kg.STOP)))
 
 SHOW_FILTERS = [("", "All settings"), ("not set", "Not set"), ("editable", "Editable here"), ("readonly", "Read-only")]
 
@@ -558,6 +564,7 @@ def _minutes(t):
 def schedule_panel(jobs, items):
     """Every run of Kit's on a 24-hour line (1.8.48): quiet hours shaded, runs that start together marked, times changed here."""
     import kit_schedule
+    unread, jobs = jobs is None, jobs or []
     by = {s["name"]: s["value"] for s in items if s["kind"] == "config"}
     quiet = re.fullmatch(r"(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})", (by.get("QUIET_HOURS") or "").strip())
     shade = ""
@@ -575,7 +582,7 @@ def schedule_panel(jobs, items):
                        + (' class="kc"' if near(j["name"], t["at"]) else "") + "/>" for t in j["times"])
         if j["every"]:
             dots = '<line class="kev" x1="0" y1="17" x2="720" y2="17"/>'
-        said = f"every {j['every']} minutes" if j["every"] else "; ".join(f"{t['at']} {days_said(t['days'])}" for t in j["times"][:6]) \
+        said = j["unread"] if j.get("unread") else f"every {j['every']} minutes" if j["every"] else "; ".join(f"{t['at']} {days_said(t['days'])}" for t in j["times"][:6]) \
             + (f"; and {len(j['times']) - 6} more" if len(j["times"]) > 6 else "") or "when something else starts it"
         edit = ""
         if j["editable"] and len(j["times"]) <= 4:
@@ -598,7 +605,8 @@ def schedule_panel(jobs, items):
               for (at, names), ds in list(seen.items())[:6]]
     body = (f'<div class="kscroll"><table class="kplain ksched"><thead><tr><th scope="col">Run</th><th scope="col"><span class="vh">The day</span>'
             f'<svg class="kline" viewBox="0 0 720 20" aria-hidden="true">{hours}</svg></th><th scope="col">Starts at</th></tr></thead>'
-            f"<tbody>{rows}</tbody></table></div>") if jobs else '<p class="note">No scheduled runs were found on this computer.</p>'
+            f"<tbody>{rows}</tbody></table></div>") if jobs else \
+        f'<p class="note">{"The schedule couldn&#x27;t be read just now." if unread else "No scheduled runs were found on this computer."}</p>'
     if jobs and not any(j["editable"] for j in jobs):
         body += '<p class="note">These are shown only: change a time in Task Scheduler, under Kit.</p>'
     return ('<section class="kpanel" id="p-schedule" aria-labelledby="h-schedule" hidden><h2 id="h-schedule">Schedule</h2>'
@@ -792,7 +800,7 @@ def render(items, wizard, review_html, snaps, csrf, nonce, idle_text, extra_css=
     review = f'<section class="kpanel" id="p-review" aria-labelledby="krev-h" hidden>{review_html}</section>'
     if second_html:
         review += f'<section class="kpanel" id="p-second" aria-labelledby="kso-h" hidden>{second_html}</section>'
-    glance = desks_panel(more.get("desks") or [], items) + schedule_panel(more.get("schedule") or [], items) + sees_panel(items) + models_panel(*more.get("models", ([], "Not looked up"))) \
+    glance = desks_panel(more.get("desks") or [], items) + schedule_panel(more.get("schedule", []), items) + sees_panel(items) + models_panel(*more.get("models", ([], "Not looked up"))) \
         + rules_panel(*more.get("rules", ({}, "Not looked up")))
     foot = (f'<p class="note">{c["set"]} changed from the shipped default, {c["not set"]} not set. This page is on this computer only, '
             f'and stops after {idle_text} idle.</p>')

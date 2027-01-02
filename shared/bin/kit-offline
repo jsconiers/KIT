@@ -181,7 +181,11 @@ def untouched(page):
     """Whether a day's page was last saved when it says it was made."""
     try:
         said = re.search(r"Made (\d{2}-[A-Z][a-z]{2}-\d{4} \d{2}:\d{2})\.", page.read_text(encoding="utf-8"))
-        return bool(said) and abs(page.stat().st_mtime - dt.datetime.strptime(said.group(1), "%d-%b-%Y %H:%M").timestamp()) < 180
+        off = page.stat().st_mtime - dt.datetime.strptime(said.group(1), "%d-%b-%Y %H:%M").timestamp() if said else 0
+        # Made in a zone east of this one, it reads as saved before it was made, by whole quarters of an hour (1.10.2). One that reads as saved after
+        # could have been changed then, so it's still kept as yours.
+        west = min(0, max(-26 * 3600, round(off / 900) * 900))
+        return bool(said) and abs(off - west) < 180
     except (OSError, ValueError):
         return False
 

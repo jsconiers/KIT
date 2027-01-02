@@ -88,7 +88,7 @@ fresh; start=$(date +%s); run worklist; took=$(( $(date +%s) - start ))
 grep -q "waiting for another run (weekly) to finish" "$LOG" && ok "lock: waits while another run holds it, and names it" || bad "lock wait"
 [ ! -f "$ARGS" ] && [ "$took" -ge 15 ] && grep -q "worklist run skipped: another run (weekly) was still going after" "$LOG" \
   && ok "lock: after RUN_LOCK_WAIT ($took s) it's skipped, never run alongside" || bad "lock skip ($took s)"
-grep -q "Kit never runs two at once" "$KIT/.install/logs/skipped-worklist.txt" 2>/dev/null && grep -q "sent skip notice" "$LOG" \
+grep -q "Kit never runs two at once" "$KIT/.install/logs/skipped-worklist.txt" 2>/dev/null && grep -q "skip notice couldn't be sent, and is only in a file" "$LOG" \
   && [ ! -f "$KIT/.install/logs/$(date +%Y-%m-%d).worklist.done" ] \
   && ok "lock: the skip is noticed, and no done marker, so it can run again" || bad "skip notice or done marker"
 [ "$(cat "$KIT/.install/logs/.run.lock/pid" 2>/dev/null)" = "$HOLDER" ] \
@@ -190,7 +190,7 @@ grep -q "Degraded brief: written without a model" "$BRIEF" 2>/dev/null && grep -
 grep -q "Degraded brief (no model)" "$KIT/briefs/latest-text.txt" 2>/dev/null && ok "degraded: short text written" || bad "degraded text"
 printf 'OUTLOOK_CHECK="off"\nDEGRADED_MODE="off"\n' > "$M/config"
 fresh; rm -f "$BRIEF"; FAKE_FAIL=1 run morning
-[ ! -f "$BRIEF" ] && grep -q "sent failure notice" "$LOG" && ok "degraded: DEGRADED_MODE=off keeps the failure notice" || bad "degraded off"
+[ ! -f "$BRIEF" ] && grep -q "the failure notice couldn't be sent, and is only in a file" "$LOG" && ok "degraded: DEGRADED_MODE=off keeps the failure notice" || bad "degraded off"
 # The morning brief still comes when another run holds the lock: from kit-degraded, with no model call.
 printf 'OUTLOOK_CHECK="off"\nRUN_LOCK_WAIT="0"\n' > "$M/config"
 mkdir -p "$KIT/.install/logs/.run.lock"; sleep 30 & HOLDER=$!; echo $HOLDER > "$KIT/.install/logs/.run.lock/pid"

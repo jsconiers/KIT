@@ -16,7 +16,7 @@ month's activity. Tables only: a chart drawn from the same numbers isn't read.
 Rounding is allowed for: a total may be off by half of the last place shown, for each cell in it; a whole number is
 taken as exact. A table with no total,
 price, or share has nothing to check, and it says so. The file is only read, and nothing leaves this computer. Exits 1 when
-a cell doesn't agree. Standard library only.
+a cell doesn't agree, and 2 when a file couldn't be read (the others still are). Standard library only.
 """
 import json
 import pathlib
@@ -36,17 +36,19 @@ def main(argv):
         return kit_graytable.cmd(argv[1:])
     as_json, show = "--json" in argv, "--show" in argv
     files = [a for a in argv if a not in ("--json", "--show")]
-    out, bad = [], 0
+    out, bad, missed = [], 0, 0
     for f in files:
         p = pathlib.Path(f).expanduser()
         if p.suffix.lower() not in (".docx", ".md", ".txt", ".pptx", ".potx", ".csv") or not p.is_file():
             print(f"kit-tables: {f}: " + ("not a Word, Markdown, PowerPoint, or CSV file" if p.is_file() else "no such file"), file=sys.stderr)
-            return 2
+            missed = 1                                       # the others are still checked, and it still exits 2 (1.10.2)
+            continue
         try:
             got = kt.tables(p)
         except (OSError, ValueError, KeyError, zipfile.BadZipFile) as x:
             print(f"kit-tables: {f} can't be read ({type(x).__name__})", file=sys.stderr)
-            return 2
+            missed = 1
+            continue
         for t in got:
             t["found"] = kt.check(t["rows"])
             t["rounding"], t["twice"] = kt.rounding(t["rows"]), kt.twice(t["rows"])
@@ -57,7 +59,7 @@ def main(argv):
     if as_json:
         print(json.dumps([{"file": n, "tables": [{k: t[k] for k in ("where", "numbers", "found", "rounding", "twice", "balances")} for t in got]} for n, got in out], indent=1,
                          ensure_ascii=False))
-        return 1 if bad else 0
+        return 2 if missed else 1 if bad else 0
     for name, got in out:
         n = sum(len(t["found"]) for t in got)
         print(f"{name}: {len(got)} table{'s' if len(got) != 1 else ''}; " + (f"{n} cell{'s' if n != 1 else ''} that don't agree" if n else
@@ -77,7 +79,7 @@ def main(argv):
             for x in t["balances"]:
                 print(f"  {t['where']}, row {x['row']}, column {x['col']}: {x['says']} adds {x['n']} of \"{x['what']}\", {x['from']} to {x['to']}. If each is what was there at that date, adding them counts the same money again: "
                       f"is the last, {x['last']}, what's meant? If each is what moved in that time, the total stands.")
-    return 1 if bad else 0
+    return 2 if missed else 1 if bad else 0
 
 
 if __name__ == "__main__":

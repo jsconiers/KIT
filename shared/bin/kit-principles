@@ -128,7 +128,12 @@ def merged(ddir):
     rows = adrs(ddir)
     led = load_ledger(ddir).get("adrs", {})
     for aid, r in rows.items():
-        extra = led.get(aid) or {}
+        extra = dict(led.get(aid) or {})
+        for k in ("applies", "waives"):           # typed by hand, and not P and a number: passed over, and said (1.10.2)
+            odd = [x for x in extra.get(k) or [] if not re.fullmatch(r"[Pp]\d+", str(x))]
+            if odd:
+                print(f"{PROG}: {aid} in {ledger_path(ddir).name} {k} {', '.join(map(str, odd))}, which isn't a principle's number; passed over", file=sys.stderr)
+            extra[k] = [x for x in extra.get(k) or [] if x not in odd]
         for k in ("applies", "waives"):
             r["tags"][k] = sorted(set(r["tags"][k]) | set(extra.get(k, [])), key=lambda x: int(x[1:]))
         if extra.get("why"):
@@ -190,6 +195,8 @@ def cmd_tag(ddir, a):
     aid = f"ADR-{int(m.group(1)):04d}"
     if aid not in adrs(ddir):
         raise Fail(f"no {aid} in {ddir}")
+    if a.applies is None and a.waives is None and a.why is None:
+        raise Fail(f"nothing to tag {aid} with: give --applies P1, --waives P2, or --why \"...\"")
     split = lambda s: sorted({x.upper() for x in re.findall(r"(?i)\bP\d+\b", s or "")}, key=lambda x: int(x[1:]))  # noqa: E731
     led = load_ledger(ddir)
     rec = led.setdefault("adrs", {}).setdefault(aid, {})

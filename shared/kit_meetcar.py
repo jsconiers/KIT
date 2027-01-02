@@ -92,6 +92,13 @@ def _said(ev):
 def cmd_car(argv):
     argv = list(argv)
     days, frm, js, ics, as_json = opt(argv, "--days", "7"), opt(argv, "--from"), opt(argv, "--json"), opt(argv, "--ics"), flag(argv, "--as-json")
+    import kit_args
+    import kit_carplace                                  # 1.10.2: who drives to what, and where the car is when the next one needs it
+    who, at = (kit_carplace.pairs(kit_args.many(opt, argv, n), n) for n in ("--drives", "--at"))
+    if at and not who:
+        raise Fail('--at goes with --drives "WORDS IN THE TITLE=WHO": no calendar says who drives')
+    if who and as_json:
+        raise Fail("--drives has no --as-json")
     if argv:
         raise Fail(f"unknown: {' '.join(argv)} (kit-meetload --help)")
     if not days.isdigit() or not 1 <= int(days) <= 366:
@@ -114,6 +121,14 @@ def cmd_car(argv):
     s_dt, e_dt = kit_calread.whole_days(start, end)
     evs = travel_events(raw, s_dt, e_dt)
     outs = outings(evs, where)
+    if who:
+        rc = kit_carplace.show(outs, who, at, drives, start, end)
+        left = sum(ev["place"] == "" for ev in evs)
+        if left:
+            print(f"{left} with no place, or one not named in {PLACES.name}: left out, so the car could be there and Kit wouldn't know.")
+        if kit_calread.incomplete():
+            print(kit_calread.incomplete())
+        return rc
     rows = clashes(outs, drives, buffer_min)
     unknown, whole = sum(ev["place"] == "" for ev in evs), no_hours(raw, where, s_dt, e_dt)
     if as_json:

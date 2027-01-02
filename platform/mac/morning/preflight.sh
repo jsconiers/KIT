@@ -87,6 +87,8 @@ for C in ${=PREFLIGHT_CONNECTORS:-}; do
     notify "$LOGDIR/signin-$C" "Kit · The $C connector needs you to sign in. At the computer: run claude, type /mcp, choose $C, and authenticate."
   elif print -r -- "$ST" | grep -q -i 'connected'; then
     rm -f "$LOGDIR/signin-$C"
+  else
+    echo "$(stamp) $C connector check inconclusive: ${ST:-no status came back}" >> "$LOG"
   fi
 done
 

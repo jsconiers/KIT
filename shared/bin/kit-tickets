@@ -214,7 +214,7 @@ def load_rules(path=None):
     for line in body:
         m = re.match(r"^\s*[-*]\s+(?!\*\*)(.+?)\s*(?:->|→)\s*(.+?)\s*$", line)
         if m:
-            add(re.split(r"\s*,\s*", m.group(1)) if "/" not in m.group(1) else [m.group(1)], m.group(2))
+            add(re.findall(r"\s*(/.+?/(?=\s*(?:,|$))|[^,]+)", m.group(1)), m.group(2))     # a comma inside /.../ is the pattern's own
     return rules
 
 

@@ -270,9 +270,10 @@ def main(argv=None):
         except (AttributeError, ValueError):
             pass
     if a.cmd == "rules":
-        for rid, label, why, _, sev in RULES:
-            print(f"{rid:<13} {sev}: asks the agent to {label}; {why}")
-        print(f"{'secret':<13} hard: carries a credential")
+        sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
+        import kit_width
+        rows = [(rid, f"{sev}: asks the agent to {label}; {why}") for rid, label, why, _, sev in RULES] + [("secret", "hard: carries a credential")]
+        print("\n".join(kit_width.lay(None, rows, [f"{rid:<13} {what}" for rid, what in rows])))
         print("Notes (never stop anything): private-folder, personal-detail, no-return")
         return 0
     if a.cmd == "log":

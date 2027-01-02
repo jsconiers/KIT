@@ -53,15 +53,30 @@ def environment():
     return env
 
 
-def budget_stopped(mode):
+def budget_stopped(mode, log=None):
+    """Whether the budget stops MODE. When kit-cost can't say, the job goes ahead, as the runner's own do, and that's said in LOG, or on
+    standard error without one (1.10.2): it read as a budget that wasn't reached."""
     if not COST.exists():
         return False
     try:
         r = subprocess.run([sys.executable, str(COST), "check", "--mode", mode], capture_output=True, text=True,
                            timeout=30)
-        return r.stdout.strip().startswith("stop")
-    except (OSError, subprocess.SubprocessError):
-        return False
+        level, code = (r.stdout.split() or [""])[0], r.returncode
+        if {"ok": 0, "warn": 1, "stop": 2}.get(level) == code:
+            return level == "stop"
+        why = f"no answer from kit-cost, exit {code}"
+    except (OSError, subprocess.SubprocessError) as e:
+        why = f"kit-cost didn't answer, {type(e).__name__}"
+    said = f"budget check: {why}; the {mode} job goes ahead unchecked"
+    try:
+        if log:
+            with open(log, "a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {said}\n")
+            return False
+    except OSError:
+        pass
+    print(f"kit: {said}", file=sys.stderr)
+    return False
 
 
 def claude_command():
@@ -73,7 +88,7 @@ def claude_command():
 def ask_claude(prompt, mode, allowed=(), deny=None, model=None, timeout=600, cwd=None, mcp=False, log=None,
                extra_args=(), prompt_stdin=False):
     """(rc, final text). rc 75: skipped for the budget; 142: time limit; otherwise claude's exit code."""
-    if budget_stopped(mode):
+    if budget_stopped(mode, log):
         return 75, ""
     deny = list(DENY if deny is None else deny)
     allowed = list(allowed)

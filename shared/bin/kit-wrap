@@ -263,8 +263,11 @@ def unfinished(t, n):
         import kit_cooloff as kco
         now = kd.now()
         for d in kco.held():
-            ready = dt.datetime.fromisoformat(d.get("ready_at", "")) if d.get("ready_at") else None
-            (out["ready"] if ready and ready <= now else out["cooling"]).append(d.get("id", "?"))
+            try:
+                ready = dt.datetime.fromisoformat(d.get("ready_at", "")) if d.get("ready_at") else None
+                (out["ready"] if ready and ready <= now else out["cooling"]).append(d.get("id", "?"))
+            except (AttributeError, TypeError, ValueError):      # one damaged record hid every held draft (1.10.2)
+                out["file"].append(("a draft held to cool off whose record can't be read, so it isn't counted", "kit-cooloff list"))
     except Exception:  # noqa: BLE001
         kit_logs.note()
         pass
@@ -314,7 +317,10 @@ def events_for(day, t, args):
     if args.no_calendar:
         return None, "left out"
     if args.calendar_json:
-        raw = kd.read(args.calendar_json)
+        try:
+            raw = pathlib.Path(args.calendar_json).expanduser().read_text(encoding="utf-8-sig", errors="kit-older")
+        except OSError as e:
+            return None, f"{args.calendar_json} can't be read ({e.strerror or type(e).__name__})"
     else:
         cmd = setting("WRAP_CALENDAR_CMD")
         if cmd:
@@ -328,17 +334,21 @@ def events_for(day, t, args):
         try:                                             # the one caller (1.9.8)
             import kit_call
             r = kit_call.ran(command_words(cmd), 120, "the calendar command")
-            if r.code and not r.out.strip():       # it failed and said nothing: that isn't a day with nothing on it (1.10.1)
+            if r.code:                             # it failed, whatever it said first: that isn't a day with nothing on it (1.10.1, 1.10.2)
                 return None, "the calendar command failed"
             raw = r.out
         except (kit_call.Failed, ValueError):
             return None, "the calendar command didn't answer"
+    if not raw.strip():
+        return None, "the calendar gave nothing, not even an empty list"
     try:
-        events = json.loads(raw or "[]")
+        events = json.loads(raw)
     except ValueError:
         return None, "the calendar output wasn't readable"
+    if not isinstance(events, list):
+        return None, "the calendar's answer isn't a list of events"
     timed, allday, seen = [], [], set()
-    for e in events if isinstance(events, list) else []:
+    for e in events:
         if not isinstance(e, dict):
             continue
         start = str(e.get("start") or "")

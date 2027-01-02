@@ -38,7 +38,7 @@ def state_of(x, msgs, today):
     if x["day"] and x["day"] <= today.isoformat():
         return f"its day came ({kd.fmt(dt.date.fromisoformat(x['day']))})"
     for m in msgs:
-        if kd.norm_subject(m["subject"]).lower() != x["key"] or m.get("when") and m["when"].isoformat() <= x["on"]:
+        if kd.norm_subject(m["subject"]).lower() != x["key"] or not m.get("when") or m["when"].isoformat() <= x["on"]:
             continue
         if x["who"] and x["who"].lower() in m["sender"].lower():
             return f"{m['sender']} replied"

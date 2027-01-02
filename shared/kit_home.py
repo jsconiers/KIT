@@ -132,7 +132,7 @@ def palette(kit, entries, groups, late, now, used):
         for what, how in items[:4]:
             m = re.match(r"((?:kit-|todo)[^(]*?)\s*(?:\(or .*\))?$", how)
             if m:
-                add(what, m.group(1).strip(), "Decisions", True)
+                add(what, m.group(1).strip(), "Decisions")                       # kit-toolwatch held only reads (1.10.2)
     for label, command in (("Everything waiting for my yes", "kit-approvals"), ("My to-dos", "todo"),
                            ("Does today fit?", "kit-meetload fit"), ("What a free half hour is good for", "kit-meetload gap"),
                            ("Undo what Kit last changed", "kit-undo last"),

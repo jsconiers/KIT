@@ -39,6 +39,7 @@ import urllib.request
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_audience as ka  # noqa: E402  one decision for every file that could leave (1.8.41)
+import kit_width  # noqa: E402
 import kit_lane as kl  # noqa: E402
 import kit_day  # noqa: E402
 import kit_ledger  # noqa: E402
@@ -117,7 +118,9 @@ def cmd_run(a):
         return 3
     if a.json:
         if a.out:
-            kit_save.text(pathlib.Path(a.out).expanduser(), r["text"] + "\n")
+            out = pathlib.Path(a.out).expanduser()
+            kit_save.text(out, r["text"] + "\n")
+            r = dict(r, out=str(out))
         print(json.dumps(r))
         return 0
     emit(r["text"], a.out)
@@ -186,9 +189,8 @@ def cmd_status(a):
     if a.json:
         print(json.dumps({"lanes": rows, "compare": cname, "compare_priced": bool(prices)}, indent=1))
         return 0
-    for r in rows:
-        print(f"{r['lane']:<11} {r.get('profile') or '-':<16} {r.get('model') or '':<24} {r['state']}"
-              + (f"; {r['reach']}" if r.get("reach") else ""))
+    said = [(r["lane"], r.get("profile") or "-", r.get("model") or "", r["state"] + (f"; {r['reach']}" if r.get("reach") else "")) for r in rows]
+    print("\n".join(kit_width.lay(("Lane", "Profile", "Model", "State"), said, [f"{a:<11} {b:<16} {c:<24} {d}" for a, b, c, d in said])))
     import kit_lanejobs
     try:
         for job, r in sorted(kit_lanejobs.load(kl.KIT)["jobs"].items()):

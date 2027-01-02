@@ -1000,6 +1000,8 @@ def targeted(args):
 
     def say_rules(shared):
         got = kt.rules(shared, settings, manifest) if settings.exists() else None
+        if got is None and settings.exists():
+            print("\nkit-update: whether this version wants other rules in Claude Code couldn't be worked out. Look at ~/.claude/settings.json and .install/manifest.json, then: kit-update --files --rules")
         if got and (got["added"] or got["retired"]):
             print(f"\nClaude Code's rules: this version would add {len(got['added'])}" +
                   (f" and take out {len(got['retired'])}" if got["retired"] else "") + ". Not done:")
@@ -1013,7 +1015,11 @@ def targeted(args):
         return kit_updating.back(KIT, args.files_back)
     if args.rules:
         got = say_rules(INSTALL / "shared")
-        if not got or not (got["added"] or got["retired"]):
+        if got is None:                         # it said Claude Code had every rule (1.10.2)
+            if not settings.exists():
+                print("kit-update: there's no ~/.claude/settings.json to add rules to. The whole installer writes it: kit-update --reinstall")
+            return 1
+        if not (got["added"] or got["retired"]):
             print("kit-update: Claude Code already has every rule this version wants")
             return 0
         if not args.yes:
@@ -1242,8 +1248,9 @@ def main(argv):
     if args.reinstall:
         args.apply = True
 
-    if cut_off():
-        print("kit-update: " + cut_off() + "\n")
+    cut = cut_off()
+    if cut:
+        print("kit-update: " + cut + "\n")
     action, detail = plan()
     print(f"kit-update: {detail}")
     if action == "stop":

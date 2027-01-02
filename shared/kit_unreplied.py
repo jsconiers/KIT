@@ -21,7 +21,8 @@ from kit_same import person as key  # a number or an address as the one person i
 
 APPLE = dt.datetime(2001, 1, 1)
 ASKS = re.compile(r"(?i)\?|\b(?:let me know|call me|text me|when you (?:can|get)|can you|could you|are you|do you|did you|will you|what time|please)\b")
-CODES = re.compile(r"(?i)\b(?:verification|one[- ]time|security|login|passcode)\b.*\bcode\b|\bcode is\b|\breply stop\b|\bunsubscribe\b")
+MACHINE = re.compile(r"(?i)\b(?:verification|one[- ]time|security|login|passcode)\b.*\bcode\b|\breply stop\b|\bunsubscribe\b")      # whoever sends these is a program
+CODES = re.compile(MACHINE.pattern + r"|\bcode is\b")      # and "the gate code is 4821" can be a friend: that message is passed over, not the rest (1.10.2)
 
 
 def body(text, blob):
@@ -77,7 +78,7 @@ def threads(db, now, days=2, most=30):
                     continue
                 theirs.append((when(at) + (now - dt.datetime.fromtimestamp(now.timestamp(), dt.timezone.utc).replace(tzinfo=None)), body(text, blob)))
             asked = [(t, s) for t, s in theirs if ASKS.search(s) and not CODES.search(s)]
-            if not asked or any(CODES.search(s) for _t, s in theirs):
+            if not asked or any(MACHINE.search(s) for _t, s in theirs):
                 continue
             first = min(t for t, _s in asked)
             age = (now - first).total_seconds() / 86400

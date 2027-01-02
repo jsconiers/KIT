@@ -56,6 +56,30 @@ def records(text, n):
     return out
 
 
+def without_failed(rows, ex, what):
+    """(ROWS without the "#failed" ones, what those say): each part of Outlook's WHAT that couldn't be read, by its name or its
+    account's, and why. One on the exclusion list EX isn't read anyway, so it isn't named (1.10.2)."""
+    good, failed = [], []
+    for f in rows:
+        if f[0] != "#failed":
+            good.append(f)
+            continue
+        (nm, em), why = split_acct(f[2]), (f[3].split(US)[0].strip().rstrip(".") or "Outlook didn't say why")
+        if not excluded([f[1], nm, em], ex):
+            line = f"{f[1].strip() or nm.strip() or ('a folder' if what == 'mail' else 'a calendar')} ({why})"
+            failed += [line] if line not in failed else []
+    return good, failed
+
+
+def say_failed(failed, what, nothing):
+    """Parts of Outlook's WHAT weren't read: an error when NOTHING else was found, since that would read as nothing there; else a
+    line on standard error beside what was (1.10.2)."""
+    if failed and nothing:
+        raise Fail(f"Outlook's {what} couldn't be read: {'; '.join(failed)}")
+    if failed:
+        print(f"kitmail: some of Outlook's {what} couldn't be read, so what's here may not be all: {'; '.join(failed)}", file=sys.stderr)
+
+
 # ---------------------------------------------------------------- the commands
 def split_acct(s):
     nm, _, em = (s or "").partition("\x1d")

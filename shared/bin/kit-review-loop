@@ -404,6 +404,8 @@ def cmd_run(a):
             print(f"    copied to {c} (the agent didn't)")
         if rc == 0 and not saved:
             print(f"    no new note in {FOLDER[agent]}/: see .install/logs/review-loop-*-{agent}.log")
+    if sec and budget_out:
+        print(f"  {', '.join(sec)}: not run (Kit's monthly budget is used up)")
     if so.NAME in agents and budget_out:
         print("  second opinion: skipped with the reviews (Kit's monthly budget is used up)")
     elif opinion_result:

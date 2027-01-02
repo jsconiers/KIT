@@ -466,7 +466,7 @@ def cmd_behind(bk, argv):
     for k, v in rows:
         print(f"  {k}: {v['n']} record{'s' if v['n'] != 1 else ''} added or changed since, the oldest {v['oldest']:%d-%b %H:%M}")
     total = sum(v["n"] for _k, v in rows)
-    print(f"{total} record{'s' if total != 1 else ''} in {desk.plural(len(rows), 'desk')} the backup hasn't got yet. Names and counts only." if rows else "Nothing has changed since: the backup has everything.")
+    print(f"{total} record{'s' if total != 1 else ''} in {desk.plural(len(rows), 'desk')} the backup hasn't got yet. Names and counts only." if rows else "By the files' dates, nothing has changed since. A file put back with an old date wouldn't show here: kit-backup makes a new one.")
     return 1 if rows else 0
 
 
@@ -482,7 +482,7 @@ def cmd_sent(kl, argv):
                 at = dt.datetime.fromisoformat(r["at"])
             except (KeyError, ValueError, TypeError):
                 continue
-            if (t - at.date()).days <= days and (every or r.get("lane") == "personal"):
+            if 0 <= (t - at.date()).days <= days and (every or r.get("lane") == "personal"):
                 rows.append(r)
     if as_json:
         print(json.dumps(rows, indent=1))

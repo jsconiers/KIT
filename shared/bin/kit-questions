@@ -645,12 +645,14 @@ def cmd_answer(a, tr):
     r["answer"], r["answer_source"], r["status"] = clean(a.text), clean(a.source), "answered"
     if "@" in (a.by or ""):
         sys.exit("kit-questions: --by is a role (SRE, DBA team), not an address")
-    r["answered_by"] = clean(a.by) if a.by else (r["answered_by"] or ("" if r["owner"] == "unassigned" else r["owner"]))
+    was = r["answered_by"]                     # with no --by, the question's owner: not whoever gave the answer before this one (1.10.2)
+    r["answered_by"] = clean(a.by) if a.by else ("" if r["owner"] == "unassigned" else r["owner"])
+    said = f"\nNo --by, so the answer is credited to {r['answered_by'] or 'nobody'}, not {was}." if was and not a.by and was != r["answered_by"] else ""
     r["answered"] = fmt(today())
     if a.goes_to:
         r["goes_to"] = clean(a.goes_to)
     return done(tr, a, f"{r['id']} answered: {r['answer']} [source: {r['answer_source']}]\n"
-                       f"Goes to: {r['goes_to']}", r)
+                       f"Goes to: {r['goes_to']}{said}", r)
 
 
 def cmd_status(a, tr):

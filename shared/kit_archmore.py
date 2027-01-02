@@ -559,7 +559,7 @@ def cmd_normal(argv):
     for r in recs:
         by.setdefault((pol(r), r["system"].strip().lower()), []).append(r)
     for (_p, _s), rows in by.items():
-        again = len(rows) - 1 + sum(len(re.findall(r"(?i)\brenew(?:ed|al)\b", " ".join((r["reason"], r["status"], r["evidence"], r["ticket"])))) for r in rows)
+        again = len(rows) - 1 + sum(max(len(re.findall(r"(?i)\brenew(?:ed|al)\b", r[k])) for k in ("reason", "status", "evidence", "ticket")) for r in rows)      # one renewal told in two columns is one
         if again >= 2 and rows[0]["system"].strip():
             out.append({"kind": "renewed", "policy": rows[0]["policy"], "ids": [r["id"] for r in rows], "times": again,
                         "ask": f"{rows[0]['system']} has had its exception to {rows[0]['policy']} renewed {again} times ({', '.join(r['id'] for r in rows)}). Is the standard still right for a system like it, or is this now how it's done?"})

@@ -196,8 +196,8 @@ def cmd(lib, argv):
             if r.get("record"):
                 by = f" ({r['by']})"
             elif r["by"] and r["kind"] != "work":
-                none = next((w for w in asked if w != "the book ledger"), "") if r["kind"] == "handed in" and has["handed in"] else "the book ledger" if r["kind"] == "published" and ledger else ""
-                by = f" (kept under \"{r['by']}\"" + (f"; {none} has no record of it" if none else "") + ")"
+                none = [w for w in asked if w != "the book ledger"] if r["kind"] == "handed in" and has["handed in"] else ["the book ledger"] if r["kind"] == "published" and ledger else []
+                by = f" (kept under \"{r['by']}\"" + (f"; {' and '.join(none)} {'has' if len(none) == 1 else 'have'} no record of it" if none else "") + ")"
             out.append(f"     {r['why']}{by}")
             if r.get("cite"):
                 out.append(f"     cite: {r['cite']}" + ("  (author and year read from the file's name)" if r.get("read_from_name") else ""))

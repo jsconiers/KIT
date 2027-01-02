@@ -277,23 +277,23 @@ def cmd_have(argv):
     if not things:
         raise desk.Fail(f'{PROG} have "THING"')
     d = load(True)
-    on = {n["thing"].lower() for m in d["meals"] if m["name"] in {v["what"] for v in d["plan"].values()} for n in m["needs"]}
-    missing = [t for t in things if t not in on]
+    on = {_one(n["thing"]) for m in d["meals"] if m["name"] in {v["what"] for v in d["plan"].values()} for n in m["needs"]}
+    missing = [t for t in things if _one(t) not in on]
     d["have"] = sorted(set(d["have"]) | set(things) - set(missing))
     desk.save(DATA, d, PROG)
-    print(f"Left off the list: {', '.join(t for t in things if t in on) or 'nothing'}." + (f" Not on this week's list: {', '.join(missing)}." if missing else ""))
+    print(f"Left off the list: {', '.join(t for t in things if _one(t) in on) or 'nothing'}." + (f" Not on this week's list: {', '.join(missing)}." if missing else ""))
     return 0
 
 
 def groceries(d):
     """{aisle: [(thing, amounts text, meals)]} for the days still to come."""
+    have = {_one(t) for t in d["have"]}
     t, meals, sums = kd.today().isoformat(), {m["name"]: m for m in d["meals"]}, {}
     for k, v in sorted(d["plan"].items()):
         for n in meals[v["what"]]["needs"] if k >= t and v["what"] in meals else []:
-            if n["thing"].lower() in d["have"]:
+            if _one(n["thing"]) in have:
                 continue
-            one = re.sub(r"(?<=[a-z]{3})(?<!s)s$", "", n["thing"].lower())
-            row = sums.setdefault((n["aisle"], one), {"thing": n["thing"], "amounts": {}, "plain": 0, "meals": []})
+            row = sums.setdefault((n["aisle"], _one(n["thing"])), {"thing": n["thing"], "amounts": {}, "plain": 0, "meals": []})
             if n["n"] is None:
                 row["plain"] += 1
             else:

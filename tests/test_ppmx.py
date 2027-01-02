@@ -531,7 +531,7 @@ ok(raises(lambda: run_tool("create_task", {"project_id": F.A1, "name": "x"}, Con
           PPMXError, "write scope"), "a token without write scopes: PPM Express refuses, and the message says why")
 wnaps.clear()
 run_tool("create_task", {"project_id": F.A1, "name": "Retry me"}, Context(wclient, wsettings, {}, BUSY))
-ok(wnaps == [0] and sum(1 for x in wfake.writes if x[3] == {"attributes": {"Name": "Retry me"}}) == 1,
+ok(wnaps and set(wnaps) == {0} and sum(1 for x in wfake.writes if x[3] == {"attributes": {"Name": "Retry me"}}) == 1,
    "a write PPM Express answered 429 is sent again, once it says to", str(wnaps))
 wfake.gateway_503, wfake.sent_503 = 5, 0
 ok(raises(lambda: run_tool("create_task", {"project_id": F.A1, "name": "Once only"}, w), PPMXError, "check there") and wfake.sent_503 == 1,

@@ -17,6 +17,11 @@
                                               old system, team, and product names (1.9.1), and where a document still uses
                                               one, with the current name; "Atlas (formerly Orion)" is left alone. Exits 1
                                               when there are some
+  kit-glossary measure show PROJECT | measure add PROJECT "NAME" "DEFINITION" [--since DATE] [--unit U] [--also "A; B"] [--source S]
+                                              | measure drop PROJECT "NAME" [--since DATE] | measure check PROJECT DOC...
+                                              a report in the units of its time (1.10.2): each measure's definition and the day
+                                              it changed (PROJECT/measures.md), and where a document compares figures across a
+                                              change. They're marked, never converted. check exits 1 when there are some
   kit-glossary check PROJECT [--json] [--write]
                                               the IA, the GDS, the deck, and the project's other documents, read
                                               together:
@@ -66,7 +71,7 @@ import kit_doctext as dtx  # noqa: E402
 PROG = "kit-glossary"
 SHEET = "glossary.md"
 HEAD = ["Term", "Meaning", "Also written", "Avoid", "Source"]
-REGISTERS = {"glossary.md", "acronyms.md", "facts.md", "questions.md", "signoffs.md", "acronyms-ignore.txt"}
+REGISTERS = {"glossary.md", "acronyms.md", "facts.md", "questions.md", "signoffs.md", "measures.md", "acronyms-ignore.txt"}
 
 
 def load_acronyms():
@@ -143,6 +148,7 @@ MOST = 80                                                  # documents read in o
 
 
 def documents(project):
+    """(the documents to read, how many more there are past the most it reads in one go)"""
     out = []
     for p in sorted(project.rglob("*")):
         if not p.is_file() or p.suffix.lower() not in dtx.READABLE or p.name.startswith(("~$", ".")):
@@ -153,7 +159,7 @@ def documents(project):
         out.append(p)
     if len(out) > MOST:
         print(f"{PROG}: {len(out)} documents here; the first {MOST} by name are read, and the last {len(out) - MOST} aren't checked", file=sys.stderr)
-    return out[:MOST]
+    return out[:MOST], max(0, len(out) - MOST)
 
 
 def label(project, p):
@@ -270,8 +276,12 @@ def cmd_show(project, a):
 
 def cmd_build(project, a):
     rows = read_sheet(project)
-    docs = documents(project)
+    docs, _more = documents(project)
     blocks = read_blocks(docs)
+    unreadable = [label(project, p) for p, b in blocks.items() if b is None]
+    if unreadable:                                         # said, and not counted among the ones it read (1.10.2)
+        print("Couldn't read: " + ", ".join(unreadable))
+    docs = [p for p in docs if blocks[p] is not None]
     seen = {}
     for p, bl in blocks.items():
         if bl is None:
@@ -344,7 +354,7 @@ def cmd_remove(project, a):
 
 def check(project):
     rows = read_sheet(project)
-    docs = documents(project)
+    docs, more = documents(project)
     blocks = read_blocks(docs)
     unreadable = [label(project, p) for p, b in blocks.items() if b is None]
     blocks = {p: b for p, b in blocks.items() if b is not None}
@@ -422,7 +432,7 @@ def check(project):
         if not any(re.search(r"(?<![\w-])" + r"[\s-]?".join(re.escape(x) for x in re.split(r"[\s-]+", f)) +
                              r"(?![\w-])", alltext, 0 if acr.CAND.fullmatch(f) else re.I) for f in forms if f):
             findings["unused"].append(r["term"])
-    return {"project": project.name, "documents": [label(project, p) for p in blocks], "unreadable": unreadable,
+    return {"project": project.name, "documents": [label(project, p) for p in blocks], "unreadable": unreadable, "not_checked": more,
             "terms": len(rows), "findings": findings}
 
 
@@ -431,6 +441,8 @@ def render(res):
     out = [f"Glossary check: {res['project']} ({res['terms']} terms, {len(res['documents'])} documents)"]
     if res["unreadable"]:
         out.append("Couldn't read: " + ", ".join(res["unreadable"]))
+    if res["not_checked"]:
+        out.append(f"Not checked: {res['not_checked']} more document{'s' if res['not_checked'] != 1 else ''}; it reads the first {MOST} by name.")
     out.append("")
     if f["conflict"]:
         out.append(f"Spelled out differently ({len(f['conflict'])}):")
@@ -458,7 +470,7 @@ def render(res):
     if f["unused"]:
         out.append("In the glossary but in no document: " + ", ".join(f["unused"]))
     fix = len(f["conflict"]) + len(f["avoid"]) + len(f["variant"])
-    out += ["", "Result: " + ("the documents use the terms the same way." if not fix else
+    out += ["", "Result: " + (("the documents" if not res["not_checked"] and not res["unreadable"] else "the documents it read") + " use the terms the same way." if not fix else
                               f"{fix} thing{'s' if fix != 1 else ''} to fix."),
             "Read-only: fix the documents in place; build or add records a term."]
     return "\n".join(out) + "\n"
@@ -820,6 +832,10 @@ def main(argv=None):
         import kit_desk
         import kit_archlists
         return kit_desk.call(PROG, kit_archlists.cmd_page, argv[1:])
+    if argv and argv[0] == "measure":           # 1.10.2
+        import kit_desk
+        import kit_measures
+        return kit_desk.call(PROG, kit_measures.cmd, argv[1:])
     if argv and argv[0] == "retired":           # 1.9.1
         sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
         import kit_desk

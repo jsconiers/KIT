@@ -34,7 +34,8 @@ def snapshots(folder):
             out.append((dt.date.fromisoformat(f.stem[6:]), json.loads(f.read_text(encoding="utf-8"))))
         except (OSError, ValueError):
             continue
-    return sorted((d, s) for d, s in out if isinstance(s, dict) and isinstance(s.get("projects"), dict))
+    out = sorted(((d, s) for d, s in out if isinstance(s, dict) and isinstance(s.get("projects"), dict)), key=lambda ds: ds[0])
+    return [(d, s) for d, s in out if s.get("scope") == out[-1][1].get("scope")]      # one taken of other projects says nothing about these (1.10.2)
 
 
 def _risky(p):
@@ -54,7 +55,8 @@ def _day(s):
 
 
 def local(name, slug, kit, root, since, tickets):
-    """What Kit's own records say moved for the project since SINCE: {"folder", "last_doc", "todo", "ticket", "blind": [what it couldn't check]}."""
+    """What Kit's own records say moved for the project since SINCE: {"folder", "last_doc", "todo", "ticket", "blind": [what it couldn't check]}.
+    TICKETS is None when the saved ones can't be read."""
     import kit_projectback as pb
     out = {"folder": "", "last_doc": "", "todo": "", "ticket": "", "blind": []}
     project, names = (slug, [slug, slug.replace("-", " "), name]) if slug else pb.find_project(name, root)
@@ -72,7 +74,9 @@ def local(name, slug, kit, root, since, tickets):
     out["todo"] = max(moved).isoformat() if moved else ""
     if not (w["todos"] or w["done"]):
         out["blind"].append("no to-do names it")
-    hit = [_day(t.get("updated")) for t in tickets if any(r.search(str(t.get("title", ""))) for r in rxs)]
+    if tickets is None:
+        out["blind"].append("the saved tickets can't be read")
+    hit = [_day(t.get("updated")) for t in tickets or () if any(r.search(str(t.get("title", ""))) for r in rxs)]
     hit = [d for d in hit if d]
     out["ticket"] = max(hit).isoformat() if hit else ""
     out["moved"] = sorted(k for k in ("last_doc", "todo", "ticket") if out[k] and _day(out[k]) and _day(out[k]) > since)
@@ -198,8 +202,10 @@ def cmd(argv, folder, project_map):
     try:
         got = json.loads((kd.KIT / ".install/cache/tickets-snapshot.json").read_text(encoding="utf-8")).get("tickets") or {}
         tickets = [t for t in (got.values() if isinstance(got, dict) else got) if isinstance(t, dict)]
-    except (OSError, ValueError, AttributeError):
+    except FileNotFoundError:
         pass
+    except (OSError, ValueError, AttributeError):
+        tickets = None                                    # said beside each project (1.10.2): it passed for no ticket having moved
     rep = find(snapshots(folder), int(weeks), kd.today(), kd.KIT, project_map, tickets)
     if as_json:
         m = most(rep)

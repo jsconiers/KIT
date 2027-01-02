@@ -495,6 +495,8 @@ def write_text(path, text, mode=0o600, keep_previous=True, desk=""):
 def save(path, data, indent=1, ensure_ascii=False, mode=0o600, desk="", trailing_newline=True, sort_keys=False):
     """Save a ledger. Refuses (LedgerError) to write over a file that's there but isn't valid JSON."""
     path = pathlib.Path(path)
+    if path.is_symlink() and not path.exists():              # a plain file took the link's place (1.10.2)
+        _fail(path, "is a link to a file that isn't there", desk)
     if path.exists():
         ok, why = check(path, expect=None)
         if not ok:
@@ -637,7 +639,7 @@ def rehearse(paths, kit=None):
                 if why == "missing":
                     out.append({"path": rel, "result": "missing"})
                     continue
-                before = json.loads(p.read_bytes().decode("utf-8"))
+                before = json.loads(p.read_bytes().decode("utf-8-sig"))
                 c = scratch / str(i) / p.name
                 c.parent.mkdir(parents=True)
                 shutil.copy2(p, c)

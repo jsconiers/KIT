@@ -135,8 +135,12 @@ def found(kit, now=None):
             if m.group("pid") and kit_runs.alive(m.group("pid")) and now - st.st_mtime < 86400:
                 continue
             of = p.with_name(m.group("of") or m.group("of2"))
-            ok, there = whole(p, of.name), of.is_file()
-            newer = not there or st.st_mtime > of.stat().st_mtime
+            ok = whole(p, of.name)
+            try:
+                there, newer = of.is_file(), st.st_mtime > of.stat().st_mtime
+            except OSError:
+                there = False
+            newer = not there or newer
             extra = more(p, of) if newer else []
             try:
                 ident, empty = _id(kit, p, st), ok is False and not p.read_bytes().strip()

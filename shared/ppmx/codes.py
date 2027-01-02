@@ -52,6 +52,9 @@ def load(path=None):
         named = {k.casefold(): k for k in tables}
         for field, table in (extra or {}).items():
             field = named.setdefault(str(field).casefold(), str(field))      # "task.effort" is Task.Effort, as table_for() reads it (1.10)
+            if table is None:
+                tables[field] = None                                 # not coded, whatever the tables above say (1.10.2)
+                continue
             tables[str(field)] = {**(tables.get(str(field)) or {}),
                                   **{int(code): str(label) for code, label in (table or {}).items()}}
     except (OSError, ValueError, TypeError, AttributeError) as e:

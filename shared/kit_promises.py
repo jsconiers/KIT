@@ -206,6 +206,11 @@ def cmd_dates(argv):
 KEEP = "answers.json"
 
 
+def _side(q):
+    """Which of before or after, here or there, a question asks about: words() leaves them out, and they make two questions (1.10.2)."""
+    return {"before", "after", "here", "there"} & set(re.findall(r"[a-z]+", q.lower()))
+
+
 def _kept(write=False):
     return desk.kit() / KEEP, desk.load(desk.kit() / KEEP, "kit-answers", {"rows": []}, write)
 
@@ -230,7 +235,7 @@ def cmd_keep(argv):
         raise desk.Fail('kit-answers keep "THE QUESTION" --answer TEXT|--file FILE --source "WHERE IT COMES FROM" [--topic T] [--check 6m]')
     desk.no_secret(q, ans)
     path, d = _kept(True)
-    x = next((r for r in d["rows"] if words(r["q"]) and words(r["q"]) == words(q)), None)
+    x = next((r for r in d["rows"] if words(r["q"]) and words(r["q"]) == words(q) and _side(r["q"]) == _side(q)), None)
     if x is None:
         x = {"id": desk.new_id(d), "asked": 0}
         d["rows"].append(x)
@@ -323,7 +328,7 @@ def cmd_match(argv):
         desk.no_secret(who)
     path, d = _kept(True)
     w = words(q)
-    got = sorted(((len(w & words(r["q"])) / max(1, len(w | words(r["q"]))), len(w & words(r["q"])), r) for r in d["rows"]), key=lambda x: (-x[0], x[2]["id"]))
+    got = sorted(((len(w & words(r["q"])) / max(1, len(w | words(r["q"]))), len(w & words(r["q"])), r) for r in d["rows"]), key=lambda x: (-x[0], _side(x[2]["q"]) != _side(q), x[2]["id"]))
     got = [r for s, n, r in got if s >= .3 or n >= 3][:3]
     if not got:
         near = desk.load(desk.kit() / "answers-asked.json", "kit-answers", {"asked": []}, True)

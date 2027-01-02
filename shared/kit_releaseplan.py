@@ -291,11 +291,14 @@ def cmd_plan(argv):
     r["unlisted"] = [{"version": v, "line": x, "commands": sorted(c)} for v, x, c in added(log, span) if c and not c & r["commands"]]
     r["followed"] = []
     if earlier:
-        was = {i["n"]: i["title"] for i in plan(read(earlier), "")["items"]}
+        was = {}
+        for i in plan(read(earlier), "")["items"]:
+            was.setdefault(i["n"], []).append(i["title"])
+        r["earlier_twice"] = sorted(n for n, ts in was.items() if len(ts) > 1)      # one kept only the second title (1.10.2)
         for i in r["items"]:
             if i["was"]:
                 old = was.get(i["was"])
-                r["followed"].append({"n": i["n"], "title": i["title"], "was": i["was"], "then": old, "state": "gone" if old is None else "same" if _words(old) & _words(i["title"]) else "differs"})
+                r["followed"].append({"n": i["n"], "title": i["title"], "was": i["was"], "then": " / ".join(old) if old else None, "state": "gone" if not old else "same" if any(_words(t) & _words(i["title"]) for t in old) else "differs"})
     r["commands"] = sorted(r["commands"])
     if as_json:
         print(json.dumps(r, indent=1))
@@ -311,7 +314,7 @@ def cmd_plan(argv):
             print(f"  {x['version']}: {x['line']}")
     carried = [i for i in r["items"] if i["was"]]
     print(f"{desk.plural(len(r['items']), 'open item')}, {len(carried)} with a number from an earlier list.")
-    for what, ns in (("Used for two open items", r["twice"]), ("Two items say they were", r["was_twice"]), ("Both open and built", r["both"])):
+    for what, ns in (("Used for two open items", r["twice"]), ("Two items say they were", r["was_twice"]), ("Both open and built", r["both"]), ("Used twice on the earlier list", r.get("earlier_twice"))):
         if ns:
             print(f"  {what}: {', '.join(map(str, ns))}.")
     if earlier:

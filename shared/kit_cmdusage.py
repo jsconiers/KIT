@@ -45,9 +45,14 @@ def names_in(line):
             continue
         first = os.path.basename(words[i])
         if INTERPRETERS.match(first):
-            rest = [w for w in words[i + 1:] if not w.startswith("-")]
-            if rest:
-                first = os.path.basename(rest[0])
+            shell, at = re.match(r"(?:ba|z)?sh$", first), i + 1
+            while at < len(words) and re.match(r"[-+].", words[at]):       # an option, and the value that goes with it (1.10.2)
+                w = words[at]
+                if re.fullmatch(r"-[A-Za-z]*c" if shell else r"-[A-Za-z]*[cme]", w):      # code or a module, not a script
+                    at = len(words)
+                at += 2 if re.fullmatch(r"[-+][A-Za-z]*[oO]" if shell else r"-[A-Za-z]*[WX]", w) else 1
+            if at < len(words):
+                first = os.path.basename(words[at])
         out.append(first)
     return out
 

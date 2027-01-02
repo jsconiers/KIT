@@ -478,7 +478,15 @@ def cmd_brief(a):
         projs = projects()
     except Stop:
         return 0                     # no library here: nothing to say
-    if not any(load_cites(p)["cites"] for p in projs):
+    cited, whole = False, []
+    for p in projs:
+        try:
+            cited = bool(load_cites(p)["cites"]) or cited
+            whole.append(p)
+        except Stop as e:                 # one damaged file doesn't take the other projects' lines with it (1.10.2)
+            print(f"CMDB counts [work]: {e}")
+    projs = whole
+    if not cited:
         return 0
     try:
         if setting("CMDB_EXPORT") or setting("CMDB_EXPORT_CMD"):

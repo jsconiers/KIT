@@ -120,7 +120,8 @@ def waits():
     raw = setting("OUTLOOK_RETRY_WAITS")
     if raw is None:
         return DEFAULT_WAITS
-    return [int(w) for w in raw.split() if w.isdigit()]
+    got = [int(w) for w in raw.split() if w.isdigit()]
+    return got if got or not raw.strip() else DEFAULT_WAITS          # "30s 90s" isn't "no retries" (1.10.2)
 
 
 def recover_mode():

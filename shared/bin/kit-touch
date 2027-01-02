@@ -341,7 +341,7 @@ def cmd_talked(argv):
     if not p.get("last") or when.isoformat() >= p["last"]:
         p["last"] = when.isoformat()
         p["last_how"] = how or p.get("how") or "call"
-    p.pop("snooze", None)
+        p.pop("snooze", None)                  # an older talk, logged late, doesn't end it (1.10.2)
     if note:
         p["note"] = note[:200]
     save(d)

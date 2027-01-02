@@ -49,6 +49,7 @@ import time
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_read  # noqa: E402
 import kit_save  # noqa: E402
+import kit_width  # noqa: E402
 import kit_pool  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -433,15 +434,17 @@ def report(days=14):
     slow_ms = number("HOOK_SLOW", 30, 1, 900) * 1000
     print(f"Brief hooks, the last {days} days (time limit {number('HOOK_TIMEOUT', 60, 5, 900)} s; over "
           f"{slow_ms // 1000} s counts as running over):")
-    print(f"  {'hook':<28} {'runs':>4} {'ok':>4} {'empty':>5} {'failed':>6} {'t/o':>4} {'start-up':>9} "
-          f"{'median':>8} {'worst':>8}")
+    lines, cells = [f"  {'hook':<28} {'runs':>4} {'ok':>4} {'empty':>5} {'failed':>6} {'t/o':>4} {'start-up':>9} "
+                    f"{'median':>8} {'worst':>8}"], []
     for n in names:
         mine = [r for r in rs if r["hook"] == n and r.get("status") != "isolated"]
         c = {s: sum(1 for r in mine if r.get("status") == s) for s in ("ok", "empty", "failed", "timeout")}
         tag = " (runs on its own)" if n in iso else ("" if (HOOKS / n).exists() else " (gone)")
-        print(f"  {n[:28]:<28} {len(mine):>4} {c['ok']:>4} {c['empty']:>5} {c['failed']:>6} {c['timeout']:>4} "
-              f"{secs(median(r.get('startup_ms') for r in mine)):>9} {secs(median(r.get('run_ms') for r in mine)):>8} "
-              f"{secs(max((r.get('run_ms') or 0 for r in mine), default=None)):>8}{tag}")
+        times = [secs(median(r.get("startup_ms") for r in mine)), secs(median(r.get("run_ms") for r in mine)), secs(max((r.get("run_ms") or 0 for r in mine), default=None))]
+        cells.append([n + tag, len(mine), c["ok"], c["empty"], c["failed"], c["timeout"]] + times)
+        lines.append(f"  {n[:28]:<28} {len(mine):>4} {c['ok']:>4} {c['empty']:>5} {c['failed']:>6} {c['timeout']:>4} "
+                     f"{times[0]:>9} {times[1]:>8} {times[2]:>8}{tag}")
+    print("\n".join(kit_width.lay(("hook", "runs", "ok", "empty", "failed", "t/o", "start-up", "median", "worst"), cells, lines)))
     return 0
 
 
@@ -483,19 +486,19 @@ def findings():
                                         + f": `kit-hooks show {n}` has its runs."))
             continue
         if len(last) >= OVER:
+            f = [r for r in last if r.get("status") == "failed"]      # before its time: a slow hook that fails needs fixing first (1.10.2)
+            if len(f) >= OVER:
+                codes = sorted({str(r.get("rc")) for r in f})
+                out.append(("failing", n, f"{n} failed in {len(f)} of its last {len(last)} runs (exit "
+                                          f"{', '.join(codes)}): `kit-hooks show {n}` has its runs; running it on its "
+                                          "own won't fix that."))
+                continue
             o = [r for r in last if over(r, slow_ms)]
             if len(o) >= OVER:
                 out.append(("over", n, f"{n} ran over in {len(o)} of its last {len(last)} runs (median "
                                        f"{secs(median(r.get('run_ms') for r in last))}, its limit {limit} s): "
                                        f"`kit-hooks isolate {n} --yes` runs it on its own, and the brief keeps its "
                                        "last good result meanwhile."))
-                continue
-            f = [r for r in last if r.get("status") == "failed"]
-            if len(f) >= OVER:
-                codes = sorted({str(r.get("rc")) for r in f})
-                out.append(("failing", n, f"{n} failed in {len(f)} of its last {len(last)} runs (exit "
-                                          f"{', '.join(codes)}): `kit-hooks show {n}` has its runs; running it on its "
-                                          "own won't fix that."))
     return out
 
 

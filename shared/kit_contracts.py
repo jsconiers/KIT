@@ -54,7 +54,11 @@ def merge(a, b):
         return a
     if isinstance(a, dict) and isinstance(b, dict):
         if ("*" in a) != ("*" in b):
-            return a if len(a) >= len(b) else b
+            keyed, plain = (a, b) if "*" in a else (b, a)
+            each = keyed["*"]
+            for v in plain.values():           # every row's shape counts, whichever way its table was written (1.10.2)
+                each = merge(each, v)
+            return {"*": each}
         return {k: merge(a[k], b[k]) if k in a and k in b else maybe(a.get(k, b.get(k))) for k in sorted(set(a) | set(b))}
     if isinstance(a, list) and isinstance(b, list):
         return a if not b else b if not a else [merge(a[0], b[0])]

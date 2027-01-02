@@ -199,8 +199,10 @@ def cmd_gaps(argv):
         print(f"{s['name']} ({s['zone']}), {kd.fmt(first)} to {kd.fmt(last)}: " + (f"{total(miss):g} of its {opened:g} open hours have nobody on call" if miss
                                                                                   else f"all {opened:g} open hours are covered"))
         for a, b in miss[:40]:
-            hol = next((d["holidays"][x] for x in (a.date().isoformat(),) if x in d["holidays"]), "") or next(
-                (f"{c['name']} is off" for c in d["covers"] if c["for"].lower() == s["name"].lower() and a.date().isoformat() in c["holidays"]), "")
+            end = (b - dt.timedelta(minutes=1)).date()       # each day it touches, not only the evening it starts (1.10.2)
+            days = [(a.date() + DAY * i).isoformat() for i in range((end - a.date()).days + 1)]
+            hol = next((d["holidays"][x] for x in days if x in d["holidays"]), "") or next(
+                (f"{c['name']} is off" for x in days for c in d["covers"] if c["for"].lower() == s["name"].lower() and x in c["holidays"]), "")
             print(f"  {a:%a} {kd.fmt(a.date())} {a:%H:%M} to " + (f"{b:%H:%M}" if b.date() == a.date() else "midnight" if b.date() == a.date() + DAY and b.time() == dt.time() else f"{b:%a %H:%M}")
                   + (f"  ({hol})" if hol else ""))
         if len(miss) > 40:

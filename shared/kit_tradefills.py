@@ -1,8 +1,10 @@
 """kit_tradefills: the broker's own record, read (1.10.0; it was the first half of kit_tradeopens). Nothing here knows the journals, and it
 never reaches a broker: it reads a file you saved.
 
-  record(path)              {"fills": [...], "trips": [...], "rows": n, "unread": n, "zoneless": n, "name"} from orders or fills, or from round
+  record(path)              {"fills": [...], "trips": [...], "rows": n, "unread": n, "zoneless": n, "undone": n, "name"} from orders or fills, or from round
                             trips; CSV, or JSON as the broker gives it. Each has its day, its minute, its size, and terms()
+                            (UNDONE: the cancelled, replaced, rejected, and expired orders passed over; kit_tradesteps keeps those)
+  undone(state)             which of those an order's state is, or ""
   minutes(text)             a time of day written alone, as minutes after midnight; None when it isn't one. The one reader of those
   eastern(text, day)        (day, minutes, whether it had a zone) in New York; a time with no zone is taken as already Eastern
   terms(text, ...)          {"strike", "side", "symbol", "expiry"}: what tells one contract from another, each empty when nothing says it
@@ -16,6 +18,8 @@ import io
 import json
 import pathlib
 import re
+
+import kit_day
 
 STRIKE = re.compile(r"(?<![\d.])(\d{2,5}(?:\.\d+)?)\s*([CP])\b|(?<![\d.])(\d{2,5}(?:\.\d+)?)\s*(call|put)s?\b", re.I)
 HHMM = re.compile(r"^\s*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(?:([ap])\.?m\.?)?\s*$", re.I)
@@ -153,6 +157,12 @@ def _qty(v):
         return None
 
 
+def undone(state):
+    """"cancelled", "replaced", "rejected", or "expired" for an order's state as a broker writes it, or "" for any other (1.10.2)."""
+    s = str(state or "").lower()
+    return next((w for k, w in (("replaced", "replaced"), ("cancel", "cancelled"), ("reject", "rejected"), ("expired", "expired"), ("voided", "cancelled"), ("failed", "rejected")) if k in s), "")
+
+
 def _norm(h):
     return re.sub(r"[^a-z0-9]+", "", str(h or "").lower())
 
@@ -166,8 +176,7 @@ def _rows_of(rows, out):
         day = eastern(pick(r, "date", "day", "activitydate", "tradedate"))
         day = day[0] if day else None
         if day is None:
-            m = re.match(r"\s*(\d{4}-\d{2}-\d{2})\s*$", str(pick(r, "date", "day", "activitydate", "tradedate")))
-            day = dt.date.fromisoformat(m.group(1)) if m else None
+            day = kit_day.whole(pick(r, "date", "day", "activitydate", "tradedate"))          # 12/21/2026 too, the way a broker's CSV writes it (1.10.2)
         what = terms(pick(r, "contract", "symbol", "instrument", "description", "option", "name"), pick(r, "strike"), pick(r, "optiontype", "callput", "type", "right"),
                      pick(r, "chainsymbol", "underlying", "ticker", "root", "symbol"), pick(r, "expiration", "expiry", "expires", "expdate"))
         qty = _qty(pick(r, "quantity", "qty", "contracts", "filledquantity", "size"))
@@ -178,6 +187,9 @@ def _rows_of(rows, out):
                 out["zoneless"] += not a[2]
                 out["trips"].append({"date": a[0], "open": a[1], "close": b[1] if b else None, "qty": qty, **what})
                 continue
+        if undone(r.get("state") or r.get("status") or r.get("orderstatus")) and not _qty(r.get("filledquantity") or r.get("filledqty") or r.get("processedquantity")):
+            out["undone"] += 1                            # a cancelled or replaced order's row was read as a fill (1.10.2)
+            continue
         at = eastern(pick(r, "filledat", "executedat", "timestamp", "lasttransactionat", "time", "createdat", "updatedat", "datetime", "date"), day)
         eff = _effect(pick(r, "positioneffect", "effect", "openclose", "action", "transcode", "side", "description", "type"))
         if not at or not eff:
@@ -198,7 +210,8 @@ def _orders(doc, out):
         if not isinstance(legs, list):
             flat.append({_norm(k): v for k, v in o.items() if not isinstance(v, (dict, list))})
             continue
-        if str(o.get("state") or "filled").lower() not in ("filled", "partially_filled", "partially filled"):
+        if str(o.get("state") or "filled").lower() not in ("filled", "partially_filled", "partially filled") and not any(isinstance(g, dict) and g.get("executions") for g in legs):
+            out["undone"] += bool(undone(o.get("state")))   # (one cancelled after part of it filled did open, or close, that part; 1.10.2)
             continue
         for leg in legs:
             if not isinstance(leg, dict):
@@ -206,7 +219,8 @@ def _orders(doc, out):
             out["rows"] += 1
             eff = _effect(leg.get("position_effect"), leg.get("effect"))
             times = [e.get("timestamp") for e in leg.get("executions") or [] if isinstance(e, dict) and e.get("timestamp")] or [o.get("last_transaction_at") or o.get("updated_at") or o.get("created_at")]
-            at = eastern(sorted(str(t) for t in times if t)[0]) if any(times) else None
+            read = [eastern(t) for t in times if t]
+            at = min(read) if read and all(read) else None      # the earliest by the clock, not by how it's written (1.10.2)
             what = terms(" ".join(str(leg.get(k) or "") for k in ("long_strategy_code", "description")), leg.get("strike_price") or o.get("strike_price"), leg.get("option_type") or o.get("option_type"),
                          next((str(x[k]) for x in (leg, o) for k in ("chain_symbol", "underlying_symbol", "symbol") if x.get(k)), ""), next((x[k] for x in (leg, o) for k in ("expiration_date", "expiration") if x.get(k)), ""))
             if not at or not eff:
@@ -221,7 +235,7 @@ def _orders(doc, out):
 def record(path):
     p = pathlib.Path(path).expanduser()
     text = p.read_text(encoding="utf-8-sig", errors="replace")
-    out = {"fills": [], "trips": [], "rows": 0, "unread": 0, "zoneless": 0, "name": p.name}
+    out = {"fills": [], "trips": [], "rows": 0, "unread": 0, "zoneless": 0, "undone": 0, "name": p.name}
     if text.lstrip()[:1] in "[{":
         _orders(json.loads(text), out)
     else:

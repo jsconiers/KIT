@@ -96,6 +96,9 @@ function Write-Log([string]$msg) {
     try { Add-Content -LiteralPath $Log -Value $msg -Encoding UTF8 } catch {}
 }
 
+# What a program says of an error goes in the log, and the rest goes on (1.10.2). Use: & program ... 2>&1 | Out-Said
+filter Out-Said { if ($_ -is [System.Management.Automation.ErrorRecord]) { Write-Log "   $_" } else { $_ } }
+
 # --- Config ----------------------------------------------------------------------------------
 # The config is shared with the Mac and written as shell assignments (KEY="value"). PowerShell
 # can't source that, so parse KEY=VALUE lines ourselves, stripping optional quotes and comments.
@@ -403,6 +406,7 @@ function Invoke-FileFallback([string]$message, [string]$reason) {
         $stamp = Get-Date -Format "yyyy-MM-dd_HHmm"
         $path  = Join-Path $KitHome ("briefs\delivered-$Mode-$stamp.txt")
         Set-Content -LiteralPath $path -Value $message -Encoding UTF8
+        $script:OnlyToFile = $true
         Write-Log "== delivery: file fallback ($reason) -> $path"
         return $true
     } catch {
@@ -412,6 +416,8 @@ function Invoke-FileFallback([string]$message, [string]$reason) {
 }
 
 function Send-Brief([string]$textFile, [bool]$withBrief = $true) {
+    $script:OnlyToFile = $false
+    $script:DeliveredInPart = $false
     $message = Get-Content -LiteralPath $textFile -Raw -Encoding UTF8 -ErrorAction SilentlyContinue
     if ($null -eq $message) { $message = "" }
     $py = Resolve-Python
@@ -438,7 +444,6 @@ function Send-Brief([string]$textFile, [bool]$withBrief = $true) {
         }
     }
     if ($Test -ne "") { $dargs += "--test" }
-    $script:DeliveredInPart = $false
     $receipt = Join-Path $LogDir "delivery-$Mode.json"   # what went where, by side: this delivery's own
     if ($withBrief) {
         Remove-Item -LiteralPath $receipt -Force -ErrorAction SilentlyContinue
@@ -463,6 +468,39 @@ function Send-Brief([string]$textFile, [bool]$withBrief = $true) {
 # A notice that's sent once: done when it went, and when it may have (deliver.py's exit 3), so the next skipped run doesn't
 # send it again (1.9.12). One that didn't go is tried again.
 function Send-NoticeOnce([string]$textFile) { return ((Send-Brief $textFile $false) -or $script:DeliveredInPart) }
+
+# A notice that a run failed or was skipped: the log says it was sent only when it was (1.10.2). One that didn't go, or went only to a file, is
+# kept with the time it's from, and the next run that gets its own text out tries it again (Send-Kept), as in run.sh.
+function Send-Notice([string]$textFile, [string]$what) {
+    $went = Send-Brief $textFile $false
+    if ($script:DeliveredInPart) { Write-Log "== sent $what notice, in part, or a side needs checking"; return $true }
+    if ($went -and -not $script:OnlyToFile) { Write-Log "== sent $what notice"; return $true }
+    $said = if ($what -eq "failure") { "== delivery failed: the failure notice couldn't be sent" } else { "== $what notice couldn't be sent" }
+    if ($script:OnlyToFile) { $said += ", and is only in a file" }
+    if ($Test -eq "") {
+        try {
+            $words = "$(Get-Content -LiteralPath $textFile -Raw -Encoding UTF8 -ErrorAction Stop)".Trim()
+            Set-Content -LiteralPath (Join-Path $LogDir "unsent-notice-$Mode.txt") -Encoding UTF8 -ErrorAction Stop `
+                -Value "From $(Get-Date -Format 'ddd dd-MMM HH:mm'), when it couldn't be sent: $words"
+            $said += "; it's kept, and the next run that sends its text tries it again"
+        } catch { }
+    }
+    Write-Log $said
+    return $false
+}
+function Send-Kept {
+    if ($Test -ne "") { return }
+    foreach ($f in @(Get-ChildItem -LiteralPath $LogDir -Filter "unsent-notice-*.txt" -File -ErrorAction SilentlyContinue)) {
+        $try = "$($f.FullName).trying"
+        try { Move-Item -LiteralPath $f.FullName -Destination $try -Force -ErrorAction Stop } catch { continue }   # taken first, so two runs don't both send it
+        $went = Send-Brief $try $false
+        if ($script:DeliveredInPart -or ($went -and -not $script:OnlyToFile)) {
+            Write-Log "== an earlier notice went now ($($f.Name))"
+            Remove-Item -LiteralPath $try -Force -ErrorAction SilentlyContinue
+        } elseif (Test-Path -LiteralPath $f.FullName) { Remove-Item -LiteralPath $try -Force -ErrorAction SilentlyContinue }   # a newer one came meanwhile
+        else { Move-Item -LiteralPath $try -Destination $f.FullName -Force -ErrorAction SilentlyContinue }
+    }
+}
 
 # A text that didn't go is kept for kit-replay --resend with its work and personal versions beside it (1.8.10:
 # briefs\unsent-MODE-work.txt and -personal.txt), so a resend gives each side its own text, as the run would have:
@@ -538,13 +576,20 @@ function Invoke-RunAlerts([string[]]$extra = @()) {
 
 # The runner's own steps for the morning brief and the weekly review, each recording its outcome (Add-Step). A
 # replay (kit-replay) reruns the same functions; it never adds to-dos (dates and renewals run without --queue).
+# The health check and the audit have a limit (1.10.2): one that hung held the brief for good.
+$CheckLimit = 300
+if ("$env:KIT_TEST_CHECK_LIMIT" -match '^\d+$') { $CheckLimit = [int]$env:KIT_TEST_CHECK_LIMIT }
 function Invoke-StepHealth {
     $spy = Resolve-Python
     $doctor = Join-Path $KitHome ".install\shared\doctor.py"
     if ($null -eq $spy -or -not (Test-Path -LiteralPath $doctor)) { return }
     $out = Join-Path $KitHome "briefs\health.txt"
-    & $spy.Exe @($spy.Args + @($doctor, "--brief")) *> $out
-    $hrc = $LASTEXITCODE
+    $hrc = Invoke-KitPy $doctor @("--brief") $CheckLimit $out
+    if ($hrc -eq 124) {
+        Set-Content -LiteralPath $out -Encoding UTF8 -Value "WARN: Health check: it gave no answer in $CheckLimit seconds and was stopped, so nothing was checked today."
+        Add-Step "health" "timeout" "over $CheckLimit s"
+        return
+    }
     if (Test-NonEmpty $out) { Add-Step "health" "ok" } else { Add-Step "health" "failed" "doctor.py --brief wrote nothing (exit $hrc)" }
 }
 function Invoke-StepAudit {
@@ -552,8 +597,14 @@ function Invoke-StepAudit {
     $audit = Join-Path $KitHome ".install\shared\bin\kit-audit"
     if ($null -eq $spy -or -not (Test-Path -LiteralPath $audit)) { return }
     $am = if ($RecMode -eq "weekly") { "--weekly" } else { "--daily" }
-    & $spy.Exe @($spy.Args + @($audit, $am)) *> $null
-    if ($LASTEXITCODE -eq 0) { Add-Step "audit" "ok" } else { Add-Step "audit" "failed" "kit-audit $am exit $LASTEXITCODE" }
+    $auditOut = Join-Path $LogDir ".audit-$PID.out"      # what it prints isn't kept: it writes briefs\audit.txt itself
+    $arc = Invoke-KitPy $audit @($am) $CheckLimit $auditOut
+    Remove-Item -LiteralPath $auditOut -Force -ErrorAction SilentlyContinue
+    if ($arc -eq 124) {
+        Add-Content -LiteralPath (Join-Path $KitHome "briefs\health.txt") -Encoding UTF8 -Value "WARN: Audit: kit-audit $am gave no answer in $CheckLimit seconds and was stopped; briefs\audit.txt is from an earlier run."
+        Add-Step "audit" "timeout" "over $CheckLimit s"
+    }
+    elseif ($arc -eq 0) { Add-Step "audit" "ok" } else { Add-Step "audit" "failed" "kit-audit $am exit $arc" }
 }
 function Invoke-StepConnectors {
     $connHealth = Join-Path $ShareDir "connector_health.py"
@@ -607,6 +658,14 @@ function Invoke-StepRenewals([string[]]$flag = @()) {
     $erc = Invoke-KitPy $ke (@("brief") + $flag) 300 (Join-Path $KitHome "briefs\renewals.txt")
     if ($erc -eq 0) { Add-Step "renewals" "ok" } else { Add-Step "renewals" "failed" "kit-expiry brief failed" }
 }
+# The dashboard, rebuilt. That it couldn't be, and what it has to say, goes in the log (1.10.2).
+function Update-Dashboard {
+    $dashboard = Join-Path $KitHome ".install\shared\dashboard.py"
+    $py = Resolve-Python
+    if ($null -eq $py -or -not (Test-Path -LiteralPath $dashboard)) { return }
+    $null = @(& $py.Exe @($py.Args + @($dashboard)) 2>&1 | Out-Said)
+    if ($LASTEXITCODE -ne 0) { Write-Log "== $(Get-Date) the dashboard couldn't be rebuilt (exit $LASTEXITCODE), so the page is an older one" }
+}
 function Save-History {
     # Save the day's changes to Kit's private local history (never pushed), then refresh the dashboard.
     if (Test-Path -LiteralPath (Join-Path $KitHome ".git")) {
@@ -621,11 +680,7 @@ function Save-History {
             if ($grc -ne 0) { Write-Log "== $(Get-Date) the day's changes weren't saved to Kit's history: $(($why -join ' ').Trim())" }
         } catch { Write-Log "== git auto-commit skipped: $($_.Exception.Message)" }
     }
-    $dashboard = Join-Path $KitHome ".install\shared\dashboard.py"
-    if (Test-Path -LiteralPath $dashboard) {
-        $py = Resolve-Python
-        if ($null -ne $py) { & $py.Exe @($py.Args + @($dashboard)) *> $null }
-    }
+    Update-Dashboard
 }
 
 function Get-OwnSent([int]$code) {
@@ -660,14 +715,15 @@ if ($Mode -eq "eod" -and (Cfg "EOD_MODEL" "off") -ne "on" -and (Test-Path -Liter
     $rc = Invoke-KitPy $kitWrap @("--write") ((CfgInt "RUN_TIMEOUT_EOD" 300))
     if ($rc -eq 0 -and (Test-NonEmpty $Text)) {
         $a = Send-Judged
+        $sentAll = -not $script:OnlyToFile
         if ($a["done"] -eq "yes" -and $Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
         Write-Log "== $($a["say"])"
+        if ($a["step"] -eq "delivered" -and $sentAll) { Send-Kept }
     } else {
         if ($rc -eq 0) { $rc = 1 }
         $failFile = Join-Path $LogDir "failure-$Mode.txt"
         Set-Content -LiteralPath $failFile -Encoding UTF8 -Value "Kit's end-of-day wrap didn't finish (rc=$rc). Log: $Log"
-        $null = Send-Brief $failFile $false
-        Write-Log "== sent failure notice"
+        $null = Send-Notice $failFile "failure"
     }
     Write-Log "== $(Get-Date) end eod rc=$rc"
     Invoke-RunAlerts
@@ -835,6 +891,9 @@ function Test-SendKnown($a) {   # an answer that can be true: a text goes only w
 }
 function Complete-Run {
     if ($Mode -eq "replay") { Complete-Replay; return }
+    if ((Test-NonEmpty $Text) -and "$(Get-Content -LiteralPath $Text -Raw -Encoding UTF8 -ErrorAction SilentlyContinue)".Trim() -eq "") {
+        Remove-Item -LiteralPath $Text -Force -ErrorAction SilentlyContinue      # blank lines aren't a text (1.10.2)
+    }
     # Degraded fallback: if the morning run wrote no short text (it failed, timed out, or the budget
     # stopped it), kit-degraded writes the brief and texts from Kit's files so a brief still arrives.
     $dr = ""
@@ -902,12 +961,17 @@ function Complete-Run {
         $a = Send-Judged
     } elseif ($a["do"] -eq "notice") {
         $failFile = Join-Path $LogDir "failure-$Mode.txt"
-        Set-Content -LiteralPath $failFile -Encoding UTF8 -Value $a["notice"]
-        $null = Send-Brief $failFile $false
+        $words = "$($a["notice"])"
+        if ($DegradedReason -ne "") { $words = $words.Replace("rc=0", $DegradedReason) }     # why there was no model run, when that's it
+        Set-Content -LiteralPath $failFile -Encoding UTF8 -Value $words
+        if (-not (Send-Notice $failFile "failure")) { $a["detail"] = "no text, and the failure notice couldn't be sent" }
+        $a["say"] = ""
     }
+    $sentAll = -not $script:OnlyToFile
     if ($a["done"] -eq "yes" -and $Test -eq "") { New-Item -ItemType File -Force -Path $Done | Out-Null }
-    Write-Log "== $($a["say"])"
+    if ("$($a["say"])" -ne "") { Write-Log "== $($a["say"])" }
     Add-Step "delivery" $a["step"] "$($a["detail"])"
+    if ($a["step"] -eq "delivered" -and $sentAll) { Send-Kept }
 
     # The quiet-day state moves only with a brief that went (1.8.27): kit-quietday check saved today's state as a
     # candidate, and a run that failed or was canceled leaves the next brief comparing with the last one that went.
@@ -959,7 +1023,7 @@ function Complete-Shared {   # the parts of a run's end that every run shares; o
         $firstNotice = Join-Path $LogDir "update-notice.txt"
         Remove-Item -LiteralPath $firstNotice -Force -ErrorAction SilentlyContinue
         [void](Invoke-KitPy $kitFirstRun @("--first-run", $Mode) 300)
-        if (Test-NonEmpty $firstNotice) { [void](Send-Brief $firstNotice $false) }
+        if (Test-NonEmpty $firstNotice) { [void](Send-Notice $firstNotice "update") }
     }
 
     # --- Save the day's changes to Kit's private local history, then refresh the dashboard --------
@@ -1177,8 +1241,7 @@ if ($OwnLock) {
     Add-Step "model" "skipped" $LockReason
     $skipFile = Join-Path $LogDir "skipped-$Mode.txt"
     Set-Content -LiteralPath $skipFile -Encoding UTF8 -Value "Kit · Skipped: the $Mode run didn't start because $LockReason, and Kit never runs two at once. Log: $Log"
-    $null = Send-Brief $skipFile $false
-    Write-Log "== sent skip notice"
+    $null = Send-Notice $skipFile "skip"
     Invoke-RunAlerts
     exit 0
 }
@@ -1256,9 +1319,7 @@ if ($Resend) {
             Write-Log "== resend failed"
         }
     }
-    $dash = Join-Path $KitHome ".install\shared\dashboard.py"
-    $dpy = Resolve-Python
-    if ($null -ne $dpy -and (Test-Path -LiteralPath $dash)) { & $dpy.Exe @($dpy.Args + @($dash)) *> $null }
+    Update-Dashboard
     exit 0
 }
 # The runner's own steps before the model, each a function here, in the order kit_runner.py first gives both runners (1.10.1): the calendar's
@@ -1491,7 +1552,9 @@ if ($Mode -eq "morning" -and (Cfg "QUIET_DAY" "off") -eq "on" -and (Test-Path -L
 # Usage-limit early warning (USAGE_LIMIT_MONTHLY_USD): kit-cost prints one line when this month's spend
 # or its projection nears the per-user API limit.
 if ($null -ne $pyc -and (Test-Path -LiteralPath $kitCost)) {
-    $limitWarn = "" + (& $pyc.Exe @($pyc.Args + @($kitCost, "limit", "--brief")) 2>$null | Select-Object -First 1)
+    $limitOut = @(& $pyc.Exe @($pyc.Args + @($kitCost, "limit", "--brief")) 2>&1 | Out-Said)
+    if ($LASTEXITCODE -ne 0) { Write-Log "== $(Get-Date) ${Mode}: the usage limit couldn't be checked (kit-cost), so the run has no warning of it"; $limitOut = @() }
+    $limitWarn = "" + ($limitOut | Select-Object -First 1)
     if ($limitWarn.Trim() -ne "") {
         $promptText += "`n`nUsage limit: add this line, as written, to the health section of what you write and to the health problems at the top of the text: $limitWarn"
     }
@@ -1529,7 +1592,7 @@ if ($Mode -eq "weekly" -and (Cfg "DEMAND_REFRESH" "off") -eq "on") {
             "--register-dir=$(Cfg 'DEMAND_REGISTER_DIR' '')", "--timeout=$Timeout", "--cost-level=$CostLevel",
             "--max=$(Cfg 'DEMAND_REFRESH_MAX' '25')", "--min-left=$(Cfg 'DEMAND_REFRESH_MIN_LEFT' '10')",
             "--owner=$OwnerName", "--home=$($env:USERPROFILE)",
-            "--prompt=$(Join-Path $ShareDir 'prompt-demand-refresh.md')", "--out=$demandOut")) 2>$null)
+            "--prompt=$(Join-Path $ShareDir 'prompt-demand-refresh.md')", "--out=$demandOut")) 2>&1 | Out-Said)
     }
     if ($demandLines.Count -gt 0 -and "$($demandLines[0])".Trim() -eq "on") {
         $demandRules = @($demandLines | Select-Object -Skip 1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ -ne "" })
@@ -1561,7 +1624,7 @@ if ($Mode -eq "morning" -and (Cfg "TICKET_WATCH" "off") -eq "on" -and $null -ne 
         "--server=$(Cfg 'TICKET_SERVER' '')", "--tools=$(Cfg 'TICKET_TOOLS' '')", "--query=$(Cfg 'TICKET_QUERY' '')",
         "--max=$(Cfg 'TICKET_MAX' '40')", "--days=$(Cfg 'TICKET_DAYS' '14')", "--timeout=$Timeout",
         "--cost-level=$CostLevel", "--owner=$OwnerName", "--home=$($env:USERPROFILE)", "--python=python",
-        "--prompt=$(Join-Path $ShareDir 'prompt-tickets.md')", "--out=$ticketOut")) 2>$null)
+        "--prompt=$(Join-Path $ShareDir 'prompt-tickets.md')", "--out=$ticketOut")) 2>&1 | Out-Said)
     $first = if ($ticketLines.Count -gt 0) { "$($ticketLines[0])".Trim() } else { "skip (ticket_watch.py failed)" }
     if ($first -eq "on") {
         $ticketRules = @($ticketLines | Select-Object -Skip 1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ -ne "" })
@@ -1569,6 +1632,7 @@ if ($Mode -eq "morning" -and (Cfg "TICKET_WATCH" "off") -eq "on" -and $null -ne 
     } else {
         Write-Log "== $(Get-Date) morning: ticket watcher $first"
     }
+    if ($ticketLines.Count -eq 0) { $promptText += "`n`nTicket watcher: its setup check failed. Add a `"Your tickets`" section to the brief with only the line `"Not checked: the setup check failed.`"" }
     if (Test-Path -LiteralPath $ticketOut) {
         $ticketText = "$(Get-Content -LiteralPath $ticketOut -Raw)".TrimEnd()
         if ($ticketText -ne "") { $promptText += "`n`n" + $ticketText }
@@ -1590,7 +1654,7 @@ if ($Mode -eq "weekly" -and (Cfg "REG_WATCH" "off") -eq "on" -and $null -ne $pyc
     $regWatchLines = @(& $pyc.Exe @($pyc.Args + @($regWatchPy,
         "--when=$(Cfg 'REG_WATCH_WHEN' 'first-monday')", "--cost-level=$CostLevel", "--timeout=$Timeout",
         "--min-left=$(Cfg 'REG_WATCH_MIN_LEFT' '15')", "--owner=$OwnerName", "--home=$($env:USERPROFILE)",
-        "--prompt=$(Join-Path $ShareDir 'prompt-reg-watch.md')", "--out=$regWatchOut")) 2>$null)
+        "--prompt=$(Join-Path $ShareDir 'prompt-reg-watch.md')", "--out=$regWatchOut")) 2>&1 | Out-Said)
     $first = if ($regWatchLines.Count -gt 0) { "$($regWatchLines[0])".Trim() } else { "skip (reg_watch.py failed)" }
     if ($first -eq "on") {
         $regWatchRules = @($regWatchLines | Select-Object -Skip 1 | ForEach-Object { "$_".Trim() } | Where-Object { $_ -ne "" })
@@ -1598,6 +1662,7 @@ if ($Mode -eq "weekly" -and (Cfg "REG_WATCH" "off") -eq "on" -and $null -ne $pyc
     } elseif ($first -ne "not-due") {
         Write-Log "== $(Get-Date) weekly: regulatory watch $first"
     }
+    if ($regWatchLines.Count -eq 0) { $promptText += "`n`nRegulatory watch: its setup check failed. Add a `"Regulatory watch`" section to the review with only the line `"Not checked: the setup check failed.`"" }
     if (Test-Path -LiteralPath $regWatchOut) {
         $regWatchText = "$(Get-Content -LiteralPath $regWatchOut -Raw)".TrimEnd()
         if ($regWatchText -ne "") { $promptText += "`n`n" + $regWatchText }
@@ -1648,8 +1713,7 @@ if ($allowed.Count -eq 0 -or $denied.Count -eq 0) {
         Write-Log "== $(Get-Date) $Mode run skipped: $PermFail"
         $failFile = Join-Path $LogDir "failure-$Mode.txt"
         Set-Content -LiteralPath $failFile -Encoding UTF8 -Value "Kit's $Mode run didn't start: $PermFail, and it never runs without one. Log: $Log"
-        $null = Send-Brief $failFile $false
-        Write-Log "== sent failure notice"
+        $null = Send-Notice $failFile "failure"
         Invoke-RunAlerts
         $null = Invoke-LockGuarded { Exit-RunLock }   # this run's lock
         $OwnLock = $false

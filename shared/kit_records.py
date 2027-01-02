@@ -130,8 +130,8 @@ def _check(value, sch, path, folder, lenient, problems):
             problems.append(f"{where}: doesn't match the required pattern")
     if "format" in sch and not _format_ok(value, sch["format"]):
         problems.append(f"{where}: not a valid {sch['format']}")
-    if isinstance(value, (int, float)) and not isinstance(value, bool) and value < sch.get("minimum", value):
-        problems.append(f"{where}: below {sch['minimum']}")
+    if "minimum" in sch and isinstance(value, (int, float)) and not isinstance(value, bool) and not value >= sch["minimum"]:       # NaN is never below (1.10.2)
+        problems.append(f"{where}: " + (f"below {sch['minimum']}" if value == value else "not a number"))
     if isinstance(value, list):
         if "maxItems" in sch and len(value) > sch["maxItems"]:
             problems.append(f"{where}: more than {sch['maxItems']} items")

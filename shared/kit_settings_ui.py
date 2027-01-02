@@ -364,7 +364,7 @@ SO_JS = """
 function sopage(b,act){var csrf=document.querySelector('meta[name=kit-csrf]').content;
 function post(path,body){return fetch(path,{method:'POST',credentials:'same-origin',
 headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body||{})})
-.then(function(r){return r.json();});}
+.then(function(r){return r.json();}).catch(function(){return {ok:false,error:'%GONE%'};});}
 var root=document.getElementById('kso'),box=root.querySelector('.kso-box');
 function say(t,bad){var p=document.createElement('div');p.className='kmsg'+(bad?' bad':'');p.textContent=t;box.textContent='';box.appendChild(p);return p;}
 function fields(){var o={};Array.prototype.forEach.call(root.querySelectorAll('[data-f]'),function(x){o[x.getAttribute('data-f')]=x.value;});return o;}
@@ -375,16 +375,16 @@ if(act==='so-preview'){post('/api/so/preview',{fields:fields()}).then(function(j
 box.textContent='';var pre=document.createElement('pre');pre.className='kdiff';pre.textContent=j.changes.length?j.changes.join('\\n'):'Nothing to change.';box.appendChild(pre);
 if(j.changes.length){var c=document.createElement('button');c.type='button';c.textContent='Confirm and save to models.json';c.setAttribute('data-act','so-apply');c.setAttribute('data-expect',j.expect);box.appendChild(c);}});return;}
 if(act==='so-apply'){post('/api/so/apply',{fields:fields(),expect:b.getAttribute('data-expect')}).then(back);}}
-"""
+""".replace("%GONE%", kp.GONE)
 
 
 REVIEW_JS = """
 function review(b,act){var csrf=document.querySelector('meta[name=kit-csrf]').content;
 function post(path,body){return fetch(path,{method:'POST',credentials:'same-origin',
 headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body||{})})
-.then(function(r){return r.json();});}
+.then(function(r){return r.json();}).catch(function(){return {ok:false,error:'%GONE%'};});}
 if(act==='rv-status'){post('/api/review/status').then(function(j){
-document.getElementById('kjob-state').textContent=j.state||'';document.getElementById('kjob-tail').textContent=j.tail||'';});return;}
+document.getElementById('kjob-state').textContent=j.state||j.error||'';document.getElementById('kjob-tail').textContent=j.tail||'';});return;}
 var tr=b.closest('tr'),box=tr.querySelector('.kpreview'),proj=tr.getAttribute('data-project');
 function say(t,bad){var p=document.createElement('div');p.className='kmsg'+(bad?' bad':'');p.textContent=t;box.textContent='';box.appendChild(p);return p;}
 if(act==='rv-merge'){post('/api/review/merge',{project:proj}).then(function(j){var p=say(j.message||j.error,!j.ok);
@@ -395,14 +395,14 @@ if(!j.ok){say(j.error,true);return;}var p=say(j.message);var c=document.createEl
 c.textContent='Confirm and start';c.setAttribute('data-act','rv-go');p.appendChild(document.createTextNode(' '));p.appendChild(c);});return;}
 if(act==='rv-go'){post('/api/review/start',{project:proj,draft:draft,only:only}).then(function(j){say(j.message||j.error,!j.ok);
 if(j.ok){setTimeout(function(){location.reload();},1500);}});}}
-"""
+""".replace("%GONE%", kp.GONE)
 
 
 SETUP_JS = """
 function setupq(b,act){var csrf=document.querySelector('meta[name=kit-csrf]').content;
 function post(path,body){return fetch(path,{method:'POST',credentials:'same-origin',
 headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body||{})})
-.then(function(r){return r.json();});}
+.then(function(r){return r.json();}).catch(function(){return {ok:false,error:'%GONE%'};});}
 var card=document.getElementById('kwiz-card'),box=document.getElementById('kwiz-box');
 function say(t,bad){var p=document.createElement('div');p.className='kmsg'+(bad?' bad':'');p.textContent=t;box.appendChild(p);return p;}
 function again(){location.hash='kwiz';location.reload();}
@@ -417,7 +417,7 @@ if(act==='sq-apply'){var v2=card.querySelector('.kin').value;post('/api/apply',{
 post('/api/setup/mark',{id:id,how:'answered'}).then(function(){setTimeout(again,1200);});});return;}
 var how={'sq-skip':'skip','sq-later':'later','sq-done':'done','sq-reset':'reset','sq-open':'open'}[act];
 if(how){post('/api/setup/mark',{id:id,how:how}).then(function(j){if(!j.ok){say(j.error||'Refused',true);return;}again();});}}
-"""
+""".replace("%GONE%", kp.GONE)
 
 
 def setup_section(st, items):
@@ -481,9 +481,10 @@ def glance(state, items):
     import kit_schedule
     try:
         jobs = kit_schedule.jobs()
+        problems += [f"Schedule: {j['name']}: {j['unread']}" for j in jobs if j.get("unread")]
     except Exception as ex:  # noqa: BLE001
-        jobs = []
-        problems.append(f"The schedule couldn't be read ({type(ex).__name__})")
+        jobs = None                            # not an empty schedule: the panel says it couldn't be read (1.10.2)
+        problems.append(f"The schedule couldn't be read ({ex if isinstance(ex, kit_schedule.Stop) else type(ex).__name__})")
     import kit_producers
     try:
         desks = kit_producers.table(state.kit)
@@ -709,7 +710,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         job, old, new = body.get("job"), body.get("from"), body.get("to")
         if not all(isinstance(x, str) for x in (job, old, new)):
             return self._json(400, {"ok": False, "error": "job, from, and to must be text"})
-        j = next((j for j in kit_schedule.jobs() if j["id"] == job), None)
+        try:
+            j = next((j for j in kit_schedule.jobs() if j["id"] == job), None)
+        except kit_schedule.Stop as ex:
+            return self._json(409, {"ok": False, "error": str(ex)})
         if not j:
             return self._json(404, {"ok": False, "error": "no such run"})
         try:
@@ -719,8 +723,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             kept = kit_schedule.save(j, old, new, self.st.kit / ".install/state/schedule-backups")
         except (ValueError, OSError) as ex:
             return self._json(400, {"ok": False, "error": str(ex)})
-        ks.log_edit(self.st.kit, {"source": "schedule", "name": j["id"], "section": "", "secret": False}, old, new, f"old file kept as {kept}")
-        return self._json(200, {"ok": True, "message": f"{j['name']} starts at {new} from now on."})
+        unlogged = ks.log_edit(self.st.kit, {"source": "schedule", "name": j["id"], "section": "", "secret": False}, old, new, f"old file kept as {kept}")
+        return self._json(200, {"ok": True, "message": f"{j['name']} starts at {new} from now on.{unlogged}"})
 
     def _profile_off(self, body):
         import kit_profiles
@@ -749,7 +753,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._json(409, {"ok": False, "error": str(ex)})
         for f in files:
             said = ks.git_commit(self.st.kit, self.st.kit / f, f"Settings: put back {', '.join(labels)[:80]}")[1]
-            ks.log_edit(self.st.kit, {"source": f, "name": "undo", "section": "", "secret": False}, "", ", ".join(labels), said)
+            warn += ks.log_edit(self.st.kit, {"source": f, "name": "undo", "section": "", "secret": False}, "", ", ".join(labels), said)
         if getattr(self.server, "rebuild", True):
             ks.rebuild_dashboard(self.st.kit)
         return self._json(200, {"ok": True, "message": f"Put back: {', '.join(labels)}. {warn}".strip(), "snapshot": snap})
@@ -830,6 +834,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 kept.append((labels.get(sid, sid), where.get(sid, ""), res["backup"]))
                 results.append({"label": labels.get(sid, sid), "ok": True})
                 saved += 1
+                warn = warn if res["unlogged"] in warn else warn + res["unlogged"]
             except (ks.Refused, ks.Invalid, OSError) as ex:
                 results.append({"label": labels.get(sid, sid), "ok": False, "error": str(ex)})
         if kept:

@@ -53,21 +53,13 @@
   },
   "table.pdf": {
    "command": "kit-timeline FILE",
-   "needs": "pdftotext",
-   "differs": "a table in a PDF comes back as running words, so no start is set beside its end and no duration is checked (shared/kit_doctext.py, _pdf)",
-   "findings": [
-    "30-Jan-2027 is a Saturday"
-   ]
+   "needs": "pdftotext"
   },
   "table.csv": {
-   "none": "no command reads a schedule from a CSV file. kit-timeline takes one and reads it as running words: the dates, but no start beside its end, so a wrong duration isn't said (shared/bin/kit-timeline, main)",
-   "findings": [
-    "30-Jan-2027 is a Saturday"
-   ]
+   "command": "kit-timeline FILE"
   },
   "table.xlsx": {
-   "none": "no command reads a schedule from a workbook. kit-timeline takes one, finds no date in it, and says every date holds up (shared/bin/kit-timeline, main)",
-   "findings": []
+   "command": "kit-timeline FILE"
   }
  }
 }

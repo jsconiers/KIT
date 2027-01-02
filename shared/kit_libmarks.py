@@ -106,6 +106,14 @@ def places(words, book):
     n = len(asked)
     if not n:
         return []
+    rare = min(range(n), key=lambda i: len(book.at.get(asked[i], ())))      # word for word first, anywhere (1.10.2): a near one could hide it
+    exact, last = [], -1
+    for at in (j - rare for j in book.at.get(asked[rare], ())):
+        if at >= max(0, last) and book.words[at:at + n] == asked:
+            exact.append((1.0, book.where[at], book.said(at, at + n)))
+            last = at + n
+    if exact:
+        return exact
     votes = {}
     for i, w in enumerate(asked):
         spots = book.at.get(w, ())

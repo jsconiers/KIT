@@ -40,7 +40,15 @@ def main(argv):
     mode = "morning"
     if "--run" in argv:
         i = argv.index("--run")
-        mode = argv[i + 1] if i + 1 < len(argv) else mode
+        kept = {p.stem.split("-", 1)[1] for p in (ksec.kit_dir() / "briefs").glob("sections-*.tsv")}
+        runs = ", ".join(sorted(kept | {"morning", "weekly"}))
+        if i + 1 >= len(argv):
+            print(f"kit-sections: --run takes a run's name: {runs}", file=sys.stderr)
+            return 2
+        mode = argv[i + 1]
+        if mode not in kept | {"morning", "weekly"}:
+            print(f"kit-sections: no run called {mode}: {runs}", file=sys.stderr)
+            return 2
     run = ksec.read_run(mode)
     if not run:
         print(f"No hooks recorded for the {mode} run yet (briefs/sections-{mode}.tsv).")

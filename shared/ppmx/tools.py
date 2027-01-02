@@ -125,17 +125,25 @@ class Context:
             raise ToolError(READ_ONLY)
         if not self.token:
             raise ToolError(self.hint or "no personal access token")
+        before = self.named(name, (body.get("attributes") or {}).get("Name"), parts) if method == "POST" else None
         try:
             return self.client.send(self.token, method, name, body, params, **parts)
         except PPMXError as e:
             if not e.unsure:
                 raise
-            value, seen = self.looked(method, name, body, parts)
+            value, seen = self.looked(method, name, body, parts, before)
             if value is not None:
                 return value
             raise PPMXError(e.status, f"{e}. {seen}", True) from None
 
-    def looked(self, method, name, body, parts):
+    def named(self, name, title, parts):
+        """The ids of the records already called TITLE, or None when it can't be told. Only reads (1.10.2)."""
+        try:
+            return [str(r.get("id")) for r in records(self.client.get(self.token, name, None, **parts)) if norm(str(r.get("Name") or "")) == norm(str(title))] if title else None
+        except PPMXError:
+            return None
+
+    def looked(self, method, name, body, parts, before=None):
         """After a change that got no clear answer: (the record when it shows the change, or None, and what was seen). Only reads (1.10.1)."""
         unseen = "Kit couldn't look for it"
         try:
@@ -149,9 +157,17 @@ class Context:
                 return None, ("Kit looked: " + (f"it shows the new {', '.join(shows)}, and the rest can't be told" if shows else "it doesn't show the change yet; it may still turn up"))
             title = (body.get("attributes") or {}).get("Name")
             if method == "POST" and title:
-                found = [r for r in records(self.client.get(self.token, name, None, **parts)) if norm(str(r.get("Name") or "")) == norm(str(title))]
-                if found:
-                    return None, f"Kit looked: {len(found)} of that name {'is' if len(found) == 1 else 'are'} there now ({', '.join(str(r.get('id')) for r in found[:3])}), so it may well have been made"
+                found = self.named(name, title, parts)
+                if found is None:
+                    return None, unseen
+                new = [i for i in found if i not in (before or [])]
+                old = f"the {'one' if len(found) == 1 else str(len(found))} of that name ({', '.join(found[:3])}) {'was' if len(found) == 1 else 'were'} there before"
+                if found and not new:
+                    return None, f"Kit looked: {old}, and there's no new one yet; it may still turn up"
+                if new and before is not None:
+                    return None, f"Kit looked: {len(new)} of that name {'is' if len(new) == 1 else 'are'} there now and {'was' if len(new) == 1 else 'were'}n't before ({', '.join(new[:3])}), so it may well have been made"
+                if new:
+                    return None, f"Kit looked: {len(new)} of that name {'is' if len(new) == 1 else 'are'} there now ({', '.join(new[:3])}), so it may well have been made, unless {'it was' if len(new) == 1 else 'they were'} there already"
                 return None, "Kit looked, and there's none of that name there yet; it may still turn up"
         except PPMXError:
             pass

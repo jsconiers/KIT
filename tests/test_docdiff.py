@@ -165,9 +165,12 @@ ok(rc == 1 and "~ [-Two risks-]{+One risk+} open" in out and "## Slide 3: Budget
 # problems
 rc, out, err = run(PDFDIFF, old, TMP / "nope.docx")
 ok(rc == 2 and "no such file" in err, "a missing file: exit 2", err)
+(TMP / "x.key").write_text("x")
+rc, out, err = run(PDFDIFF, old, TMP / "x.key")
+ok(rc == 2 and "can't compare .key" in err, "an unsupported kind: exit 2", err)
 (TMP / "x.xlsx").write_text("x")
 rc, out, err = run(PDFDIFF, old, TMP / "x.xlsx")
-ok(rc == 2 and "can't compare .xlsx" in err, "an unsupported kind: exit 2", err)
+ok(rc == 2 and "x.xlsx can't be read" in err, "a workbook that isn't one: exit 2, and which (1.10.2)", err)
 
 # ---- the PDF printed from the new Word file
 if shutil.which("pdftotext"):

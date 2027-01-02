@@ -92,7 +92,8 @@ def pdf_pages(path):
     counts = [int(m.group(1)) for m in re.finditer(rb"/Type\s*/Pages\b[^>]*?/Count\s+(\d+)", data, re.S)]
     counts += [int(m.group(1)) for m in re.finditer(rb"/Count\s+(\d+)[^>]*?/Type\s*/Pages\b", data, re.S)]
     if counts:
-        return max(counts), "the PDF's page tree"
+        older = len(set(counts)) > 1 and data.count(b"%%EOF") > 1       # saved again in place: an older tree may be the one counted (1.10.2)
+        return max(counts), "the PDF's page tree" + (", a guess: it may hold an older version's (pdfinfo or qpdf would tell)" if older else "")
     n = len(re.findall(rb"/Type\s*/Page\b(?!s)", data))
     return (n, "page objects in the PDF") if n else (None, "no page count found (compressed; install poppler)")
 

@@ -27,6 +27,10 @@
   kit-timeoff handed "MEETING" "WHO" --on DAY | handed N yes|no|drop | handed [--brief]
         a stand-in who hasn't said yes (1.9.7): each meeting you handed to someone, and whether they've confirmed. The list is
         the ones still ahead with no yes, the soonest first; --brief is the morning brief's line, a count and the first day
+  kit-timeoff timesheet FILE [--off DAY | --off DAY..DAY | --off DAY=HOURS] [--no-calendar | --calendar-json FILE]
+        a timesheet cross-check (1.10.2): the hours in a timesheet saved as CSV, beside the time off you say was approved, the leave
+        on your calendar (which Kit can't know was approved), and each other: overlaps, entries twice, and hours on a day off. It
+        changes nothing; each correction is yours. Exit 1 when there's something to look at
 
 The pack lists what will slip: queue items (QUEUE.md) due while you're away or within the grace days after you're
 back, and items already overdue; PPM Express key dates in the same window, from the latest saved pulse snapshot
@@ -389,6 +393,8 @@ def leave_behind(t, events=None):
     for f in sorted(kd.BRIEFS.glob("timeoff-*.md")):
         m = PACK_HEAD.match((kd.read(f).splitlines() or [""])[0])
         s, e = (kd.parse_date(m.group(1)), kd.parse_date(m.group(2))) if m else (None, None)
+        if not (s and e):                                    # it was passed over without a word (1.10.2)
+            print(f"{PROG}: briefs/{f.name} doesn't say which days it was for, or can't be read, so it wasn't gone by", file=sys.stderr)
         if s and e and e < t and (t - e).days <= LOOK_BACK:
             found.append((s, e, f"your time-off pack, briefs/{f.name}"))
     if not found:
@@ -629,6 +635,10 @@ def main(argv):
         import kit_desk
         import kit_weekmore
         return kit_desk.call("kit-timeoff", kit_weekmore.cmd_leave, argv[1:])
+    if argv and argv[0] == "timesheet":       # 1.10.2: recorded hours beside approved time off and each other
+        import kit_desk
+        import kit_timesheet
+        return kit_desk.call("kit-timeoff", kit_timesheet.cmd, argv[1:])
     if argv and argv[0] == "auto":
         return auto_main(argv[1:])
     if argv and argv[0] == "back":

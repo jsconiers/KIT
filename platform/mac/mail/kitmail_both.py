@@ -140,6 +140,9 @@ def as_list(app, rc, out, err):
         raise Fail("its kitmail answered with something other than JSON")
     if not isinstance(data, list):
         raise Fail("its kitmail didn't answer with a list")
+    for ln in (err or "").splitlines():      # the half that did answer, and what it says it couldn't read (1.10.2)
+        if "couldn't be read" in ln:
+            print(ln.strip(), file=sys.stderr)
     return [dict(m, app=app) for m in data if isinstance(m, dict)]
 
 
@@ -272,10 +275,22 @@ def without_twins(got, pairs=None):
     return [(app, [m for m in items if not twin(m)] if app == "outlook" else items) for app, items in got]
 
 
-def say_cut(got, limit):
-    """A list that stops at its limit says so (1.10.1): 50 of a day's 158 read as the whole day."""
-    if sum(len(items) for _app, items in got) > limit or any(len(items) >= limit for _app, items in got):
+def say_cut(got, limit, full=False):
+    """A list that stops at its limit says so (1.10.1): 50 of a day's 158 read as the whole day. GOT is without the copies both apps
+    have, which aren't left out of the list; FULL: one app gave as many as it was asked for, so it may have more (1.10.2)."""
+    if full or sum(len(items) for _app, items in got) > limit:
         print(f"kitmail: only the newest {limit} are listed; --limit {min(1000, limit * 4)} lists more", file=sys.stderr)
+
+
+def say_short(msgs, days):
+    """A search of Apple Mail reads its inbox's newest SEARCH_SCAN messages: when that many came back, say how far back they go, since
+    an older message wasn't looked at, which isn't the same as not there (1.10.2)."""
+    if len(msgs) < SEARCH_SCAN:
+        return
+    first = min((w for w in map(when, msgs) if w), default=None)
+    back = f"back to {first.day:02d}-{MONTHS[first.month - 1]}-{first.year}, " if first else ""
+    print(f"kitmail: Apple Mail's newest {SEARCH_SCAN:,} messages were searched, {back}not all {days} days: an older one wasn't looked for",
+          file=sys.stderr)
 
 
 def merged(got, limit):
@@ -334,8 +349,10 @@ def cmd_inbox(args, text):
     each = ["inbox", "--hours", str(hours), "--limit", str(limit)] + (["--unread"] if unread else [])
     got, missed = gather(lambda app: as_list(app, *ask(app, each)))
     say_missed(missed, "inbox is")
-    say_cut(got, limit)
-    show(merged(without_twins(got, pairs_for(got)), limit), text)
+    full = any(len(items) >= limit for _app, items in got)
+    got = without_twins(got, pairs_for(got))
+    say_cut(got, limit, full)
+    show(merged(got, limit), text)
 
 
 def cmd_search(args, text):
@@ -359,6 +376,7 @@ def cmd_search(args, text):
             return as_list(app, *ask(app, ["search", words, *more, "--folder", folder, "--days", str(days),
                                            "--limit", str(limit)]))
         msgs = as_list(app, *ask(app, ["inbox", "--hours", str(days * 24), "--limit", str(SEARCH_SCAN)]))
+        say_short(msgs, days)
         return [m for m in msgs if any(w in str(m.get("subject") or "").lower() for w in want)]
     if folder == "sent":
         # Only Outlook's sent items can be searched here (1.8.40): with Outlook not answering, that's a failure, not an
@@ -367,13 +385,18 @@ def cmd_search(args, text):
         if not opened:
             raise Fail(f"no sent mail searched: only Outlook's sent items can be searched here, and {why}")
         print("kitmail: Outlook's sent items only (kitmail doesn't read Apple Mail's sent mail)", file=sys.stderr)
-        show(merged([("outlook", job("outlook"))], limit), text)
+        sent = job("outlook")
+        say_cut([("outlook", sent)], limit, len(sent) >= limit)
+        show(merged([("outlook", sent)], limit), text)
         return
     got, missed = gather(job)
     if folder != "inbox":
         print("kitmail: Apple Mail's inbox only (kitmail doesn't read its sent mail)", file=sys.stderr)
     say_missed(missed, "mail is")
-    show(merged(without_twins(got, pairs_for(got)), limit), text)
+    full = any(app == "outlook" and len(items) >= limit for app, items in got)      # Apple Mail's half is every match in what was read
+    got = without_twins(got, pairs_for(got))
+    say_cut(got, limit, full)
+    show(merged(got, limit), text)
 
 
 def resolve(args):

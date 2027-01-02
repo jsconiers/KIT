@@ -28,6 +28,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_logs  # noqa: E402
+import kit_costs  # noqa: E402
 import kit_day  # noqa: E402
 
 KIT = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit")))
@@ -61,7 +62,7 @@ def cost():
     rows = read_json_lines(KIT / ".install/logs/cost.jsonl")
     by_month, by_mode, by_model = {}, {}, {}
     for r in rows:
-        c = float(r.get("cost_usd") or 0)
+        c = kit_costs.cost(r)
         month = str(r.get("date", ""))[:7] or "unknown"
         by_month[month] = by_month.get(month, 0) + c
         if month == f"{TODAY:%Y-%m}":

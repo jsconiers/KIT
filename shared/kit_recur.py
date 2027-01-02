@@ -128,6 +128,7 @@ def year_days(y, rule, bymonth, first):
 def dates(rule, first, stop):
     """The dates a rule gives from the series' first day FIRST up to STOP (a date), in order, honoring COUNT and UNTIL;
     None for a rule this doesn't know."""
+    rule = {k: v.replace(" ", "") if k.startswith("BY") and isinstance(v, str) else v for k, v in rule.items()}      # "MO ,TU" (1.10.2)
     freq = rule.get("FREQ")
     try:
         interval = max(1, int(rule.get("INTERVAL") or 1))

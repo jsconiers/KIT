@@ -18,6 +18,9 @@
                        stood in for (the tests its job runs), and on the newest other Python here (.github/scripts/ways.py;
                        KIT_PYTHONS names more Pythons)
         A state is "ok", "FAILED", or "not tried", with why. QUICK leaves the rounds of tests out
+  Copy          the clean copy, and a method for each check, which hands back its rows and prints nothing (1.10.2)
+  ended(what, check)   the rows one check ended with: one that stopped, or gave no answer, is FAILED with why, never left out
+  verdict(got)  (the line that sums a run up, the exit code)
   oldest_python(), western()   the Python 3.8 and the locale here, or None
 
 What can't be tried here is said, never counted as passed. Standard library only.
@@ -130,6 +133,97 @@ class Awake:
             self.keeper.wait()
 
 
+def ok(what, r, good=""):
+    """The row of a check that is one program: what it said, when it didn't pass."""
+    return [(what, "ok", good) if r.returncode == 0 else (what, "FAILED", last(r))]
+
+
+class Copy:
+    """A clean copy of COMMIT in the folder TOP, with a home of its own, and each of ALL as a method: [(what, state, detail)]."""
+
+    def __init__(self, git, commit, top):
+        self.git, self.commit, self.top, self.clone, self.home, self.py = git, commit, top, top / "KIT", top / "home", sys.executable
+        self.home.mkdir()
+
+    def make(self, repo):
+        env = clean_env(self.home, EMAIL="tests@example.com")          # with no email git makes one up, and may ask the network this computer's name
+        r = subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(repo), str(self.clone)], capture_output=True, text=True, env=env)
+        if r.returncode == 0:
+            r = subprocess.run(["git", "-C", str(self.clone), "checkout", "-q", self.commit], capture_output=True, text=True, env=env)
+        if r.returncode:
+            raise ValueError(f"a clean copy couldn't be made: {r.stderr.strip()[:200]}")
+
+    def ran(self, *cmd, cwd=None, env=None):
+        return subprocess.run([str(c) for c in cmd], cwd=str(cwd or self.clone), env=env or clean_env(self.home), capture_output=True, text=True, errors="replace")
+
+    def round(self, what, python, *more, **env):
+        """Every test file the clone's own runner finds, one way."""
+        t0 = time.monotonic()
+        r = self.ran(python, ".github/scripts/run_tests.py", *more, env=clean_env(self.home, **env))
+        n = len(re.findall(r"(?m)^ok\b", r.stdout))
+        if r.returncode == 0 and not n:
+            return [(what, "FAILED", "no test file was seen to run")]
+        return ok(what, r, f"{n} files in {round((time.monotonic() - t0) / 60)} min")
+
+    def files(self):
+        r = self.git("ls-files", "--others", "--exclude-standard", "--", *TOPS)
+        if r.returncode:
+            return [("files", "FAILED", f"git couldn't say what isn't committed: {last(r)}")]
+        gone = r.stdout.splitlines()
+        return [("files", "FAILED", f"not committed, so nobody else would have them: {', '.join(gone[:6])}" + (" and more" if len(gone) > 6 else ""))] if gone else [("files", "ok", "")]
+
+    def checks(self):
+        return ok("checks", self.ran(self.py, ".github/scripts/checks.py"))
+
+    def lint(self):
+        tool, why = ruff(self.clone)
+        # uv looks for what it keeps from this home, so this one isn't given the empty one
+        return ok("lint", self.ran(*tool, "check", "--no-cache", ".", env=dict(os.environ))) if tool else [("lint", "not tried", why)]
+
+    def registry(self):
+        r = self.ran(self.py, "shared/bin/kit-commands", "check", "--root", ".")
+        return ok("registry", r if r.returncode else self.ran(self.py, "shared/bin/kit-commands", "contracts", "--root", "."))
+
+    def standalone(self):
+        alone = self.top / "alone"
+        shutil.copytree(self.clone / "shared/ppmx", alone / "ppmx")
+        names = sorted(p.stem for p in (alone / "ppmx").glob("*.py") if p.stem not in ("__init__", "__main__"))
+        if not names:
+            return [("standalone", "not tried", "this copy's shared/ppmx has no modules")]
+        return ok("standalone", self.ran(self.py, "-c", "import importlib\n" + "\n".join(f"importlib.import_module('ppmx.{n}')" for n in names), cwd=alone), f"{len(names)} modules")
+
+    def installs(self):
+        import kit_twoinstalls
+        return kit_twoinstalls.compare(self.clone, self.commit, since(self.git, self.commit), self.top, clean_env(self.home))
+
+    def tests(self):
+        return self.round("tests", self.py, "--as-scheduled", KIT_TEST_READERS="all")   # 1.9.12: every form of every command heard, where the suite hears a sample
+
+    def oldest(self):
+        old = oldest_python()
+        if not old:
+            return [("oldest", "not tried", "there's no Python 3.8 here: uv python install 3.8, or KIT_PY38 names one")]
+        return self.round("oldest", old, PATH=os.pathsep.join([str(_shim(self.top, old)), os.environ.get("PATH", "")]))
+
+    def windows(self):
+        loc, files = western(), windows_files(self.clone)
+        if not loc or not files:
+            return [("windows", "not tried", "this computer has no Western European locale" if files else "the workflow names no files for it")]
+        return self.round("windows", self.py, *[x for f in files for x in ("--only", f)], LC_ALL=loc, KIT_TEST_LOCALE="1", PYTHONCOERCECLOCALE="0",
+                          KIT_WINLIKE_CODEPAGE="cp1252", PYTHONPATH=str(self.clone / ".github/scripts/winlike"))
+
+    def ways(self):
+        return other_ways(self.clone, self.home, self.top, self.py, since(self.git, self.commit))
+
+
+def ended(what, check):
+    try:
+        rows = list(check())
+    except Exception as e:  # noqa: BLE001 - a check that stops hasn't passed, and the ones after it are still tried
+        return [(what, "FAILED", f"it couldn't be finished: {type(e).__name__}: {e}"[:400])]
+    return rows or [(what, "FAILED", "it gave no answer")]
+
+
 def run(repo, ref="HEAD", quick=False, only=(), say=print):
     repo = pathlib.Path(repo).resolve()
     git = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True)  # noqa: E731
@@ -138,81 +232,38 @@ def run(repo, ref="HEAD", quick=False, only=(), say=print):
         raise ValueError(f"no commit {ref} in {repo}")
     todo = [x for x in ALL if (not only or x in only) and not (quick and x in TESTS)]
     top, rows = pathlib.Path(tempfile.mkdtemp(prefix="kit-release-check-")).resolve(), []
-    clone, home = top / "KIT", top / "home"
-    home.mkdir()
-    awake, mark = Awake(), [(time.time(), time.monotonic())]
-
-    def row(what, state, detail=""):
-        nap, mark[0] = awake.slept(mark[0]), (time.time(), time.monotonic())
-        if nap:
-            detail = f"{detail}; " * bool(detail) + f"this computer slept {max(1, round(nap / 60))} min of it (or its clock was changed)" + (": run this one again before you believe it" if state == "FAILED" else "")
-        rows.append((what, state, detail))
-        say(f"  {what:<11} {state}" + (f": {detail}" if detail else ""))
-
-    def did(what, r, good=""):
-        row(what, "ok" if r.returncode == 0 else "FAILED", good if r.returncode == 0 else last(r))
-
-    def tests(what, python, *more, **env):
-        t0 = time.monotonic()
-        r = subprocess.run([python, ".github/scripts/run_tests.py", *more], cwd=str(clone), env=clean_env(home, **env), capture_output=True, text=True, errors="replace")
-        n = len(re.findall(r"(?m)^ok\b", r.stdout))
-        did(what, r, f"{n} files in {round((time.monotonic() - t0) / 60)} min")
+    awake, mark = Awake(), (time.time(), time.monotonic())
     try:
-        r = subprocess.run(["git", "clone", "-q", "--no-hardlinks", str(repo), str(clone)], capture_output=True, text=True, env=clean_env(home, EMAIL="tests@example.com"))   # with no email git makes one up, and may ask the network this computer's name
-        if r.returncode == 0:
-            r = subprocess.run(["git", "-C", str(clone), "checkout", "-q", commit], capture_output=True, text=True, env=clean_env(home, EMAIL="tests@example.com"))
-        if r.returncode:
-            raise ValueError(f"a clean copy couldn't be made: {r.stderr.strip()[:200]}")
-        py = sys.executable
+        copy = Copy(git, commit, top)
+        copy.make(repo)
         for what in todo:
-            if what == "files":
-                gone = [f for f in git("ls-files", "--others", "--exclude-standard", "--", *TOPS).stdout.splitlines()]
-                row(what, "FAILED" if gone else "ok", f"not committed, so nobody else would have them: {', '.join(gone[:6])}" + (" and more" if len(gone) > 6 else "") if gone else "")
-            elif what == "checks":
-                did(what, subprocess.run([py, ".github/scripts/checks.py"], cwd=str(clone), env=clean_env(home), capture_output=True, text=True, errors="replace"))
-            elif what == "lint":
-                tool, why = ruff(clone)
-                if tool:                  # uv looks for what it keeps from this home, so this one isn't given the empty one
-                    did(what, subprocess.run([*tool, "check", "--no-cache", "."], cwd=str(clone), capture_output=True, text=True, errors="replace"))
-                else:
-                    row(what, "not tried", why)
-            elif what == "registry":
-                r = subprocess.run([py, "shared/bin/kit-commands", "check", "--root", "."], cwd=str(clone), env=clean_env(home), capture_output=True, text=True, errors="replace")
-                if r.returncode == 0:
-                    r = subprocess.run([py, "shared/bin/kit-commands", "contracts", "--root", "."], cwd=str(clone), env=clean_env(home), capture_output=True, text=True, errors="replace")
-                did(what, r)
-            elif what == "standalone":
-                alone = top / "alone"
-                shutil.copytree(clone / "shared/ppmx", alone / "ppmx")
-                names = sorted(p.stem for p in (alone / "ppmx").glob("*.py") if p.stem not in ("__init__", "__main__"))
-                did(what, subprocess.run([py, "-c", "import importlib\n" + "\n".join(f"importlib.import_module('ppmx.{n}')" for n in names)], cwd=str(alone), env=clean_env(home),
-                                         capture_output=True, text=True, errors="replace"), f"{len(names)} modules")
-            elif what == "installs":
-                import kit_twoinstalls
-                for name, state, detail in kit_twoinstalls.compare(clone, commit, since(git, commit), top, clean_env(home)):
-                    row(name, state, detail)
-            elif what == "tests":
-                tests(what, py, "--as-scheduled", KIT_TEST_READERS="all")   # 1.9.12: every form of every command heard, where the suite hears a sample
-            elif what == "oldest":
-                old = oldest_python()
-                if old:
-                    tests(what, old, PATH=os.pathsep.join([str(_shim(top, old)), os.environ.get("PATH", "")]))
-                else:
-                    row(what, "not tried", "there's no Python 3.8 here: uv python install 3.8, or KIT_PY38 names one")
-            elif what == "windows":
-                loc, files = western(), windows_files(clone)
-                if loc and files:
-                    tests(what, py, *[x for f in files for x in ("--only", f)], LC_ALL=loc, KIT_TEST_LOCALE="1", PYTHONCOERCECLOCALE="0",
-                          KIT_WINLIKE_CODEPAGE="cp1252", PYTHONPATH=str(clone / ".github/scripts/winlike"))
-                else:
-                    row(what, "not tried", "this computer has no Western European locale" if files else "the workflow names no files for it")
-            elif what == "ways":
-                for name, state, detail in other_ways(clone, home, top, py, since(git, commit)):
-                    row(name, state, detail)
+            for name, state, detail in ended(what, getattr(copy, what)):
+                nap, mark = awake.slept(mark), (time.time(), time.monotonic())
+                rows.append((name, state, with_sleep(state, detail, nap)))
+                say(line(*rows[-1]))
     finally:
         awake.done()
         shutil.rmtree(top, ignore_errors=True)
     return {"commit": commit, "rows": rows, "ok": not any(s == "FAILED" for _w, s, _d in rows), "whole": set(todo) == set(ALL) and all(s == "ok" for _w, s, _d in rows)}
+
+
+# ------------------------------------------------------------------ the report: it says how each ended, and decides nothing
+def with_sleep(state, detail, nap):
+    if not nap:
+        return detail
+    return f"{detail}; " * bool(detail) + f"this computer slept {max(1, round(nap / 60))} min of it (or its clock was changed)" + (": run this one again before you believe it" if state == "FAILED" else "")
+
+
+def line(what, state, detail):
+    return f"  {what:<11} {state}" + (f": {detail}" if detail else "")
+
+
+def verdict(got):
+    skipped = [w for w, s, _d in got["rows"] if s == "not tried"]
+    if skipped and len(skipped) == len(got["rows"]):                   # it said "passes" when nothing had been tried (1.10.2)
+        return f"kit-release: {got['commit'][:7]} wasn't tried: {', '.join(skipped)} can't be tried here.", 1
+    return (f"kit-release: {got['commit'][:7]} " + ("passes" if got["ok"] else "does NOT pass") + (f"; not tried here: {', '.join(skipped)}" if skipped else "")
+            + ("" if got["whole"] or not got["ok"] or skipped else "; that wasn't all of it") + "."), 0 if got["ok"] else 1
 
 
 def since(git, commit):
@@ -247,6 +298,8 @@ def other_ways(clone, home, top, py, tag):
             rows.append((m.group(1).strip(), {"passed": "ok", "FAILED": "FAILED", "left out": "not tried"}[m.group(2)], m.group(3).strip()))
     if not rows or (r.returncode and not any(s == "FAILED" for _n, s, _d in rows)):
         rows.append(("ways", "FAILED", last(r)))
+    else:                                     # one it was asked for and said nothing of was left out of the list (1.10.2)
+        rows += [(n, "FAILED", "ways.py gave no answer for it") for n in want if n not in [x for x, _s, _d in rows]]
     return rows
 
 
@@ -274,10 +327,6 @@ def main(argv, repo):
     except (ValueError, OSError) as e:
         print(f"kit-release: {e}", file=sys.stderr)
         return 1
-    if a.json:
-        print(json.dumps(got, indent=1))
-    else:
-        skipped = [w for w, s, _d in got["rows"] if s == "not tried"]
-        print(f"kit-release: {got['commit'][:7]} " + ("passes" if got["ok"] else "does NOT pass") + (f"; not tried here: {', '.join(skipped)}" if skipped else "")
-              + ("" if got["whole"] or not got["ok"] or skipped else "; that wasn't all of it") + ".")
-    return 0 if got["ok"] else 1
+    said, code = verdict(got)
+    print(json.dumps(got, indent=1) if a.json else said)
+    return code

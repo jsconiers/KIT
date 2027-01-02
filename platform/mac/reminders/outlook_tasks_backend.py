@@ -255,7 +255,7 @@ class OutlookTasksMacBackend:
         return the titles completed in Outlook. Completed tasks are reported and stay until clear_done();
         missing ones are created; a changed due date is updated (a desired item with no due date leaves
         an existing one alone); open tasks no longer desired are deleted."""
-        done, have, self.ticked = [], {}, []
+        done, have, self.ticked, self.unmade = [], {}, [], []
         for t in self.list_tasks(list_name):
             if t["done"]:
                 done.append(t["name"])
@@ -275,14 +275,14 @@ class OutlookTasksMacBackend:
                     self.create_task(list_name, title, want)
                 elif want and t["due"] != want:
                     self.set_due(list_name, t["id"], want)
-            except RuntimeError:
-                continue
+            except RuntimeError as ex:
+                self.unmade.append(str(ex))        # the rest still go; the sync says it (1.10.2)
         for name, t in have.items():
             if name not in keep:
                 try:
                     self.delete_task(list_name, t["id"])
-                except RuntimeError:
-                    pass
+                except RuntimeError as ex:
+                    self.unmade.append(str(ex))
         return done
 
     def clear_done(self, list_name):

@@ -24,8 +24,9 @@ What goes in a plugin:
 Every plugin gets a REVIEW.md checklist. Content from other Kits is untrusted until a person reviews
 it: `check` fails while any hook, script, executable, MCP server, or monitor is present and REVIEW.md
 doesn't record that review (the "Hooks, scripts, and servers reviewed by" line, checked, with a role
-and date). `check` also validates both manifests, runs the public denylist and the credential scan
-over every file, refuses lessons without "share: team", and, with --claude, runs
+and date). Any file that isn't plain words or a picture counts as a script, whatever its ending. `check` also
+validates both manifests, runs the public denylist and the credential scan over every file (the ones
+beside the plugins in a marketplace too; it names a file it couldn't scan), refuses lessons without "share: team", and, with --claude, runs
 `claude plugin validate` too.
 
 Formats follow Claude Code's plugin docs (code.claude.com/docs/en/plugins-reference and
@@ -68,6 +69,10 @@ SHARE = re.compile(r"^\s*share:\s*team\s*$", re.I)
 LESSON_MARK = "<!-- kit-lesson share: team source: "
 RISKY_DIRS = ("hooks", "bin", "scripts", "monitors")
 RISKY_FILES = (".mcp.json", ".lsp.json")
+# What a plugin can hold without a person reading it first: words and pictures. Any other file counts as a script until someone has (1.10.2).
+WORDS = (".md", ".markdown", ".txt", ".json", ".yaml", ".yml", ".toml", ".csv", ".tsv", ".xml", ".css")
+PICTURES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".pdf", ".docx", ".xlsx", ".pptx", ".drawio")
+PLAIN_NAMES = ("license", "notice", "readme", "authors", "codeowners", ".gitignore", ".gitattributes")
 CREDENTIAL_SETTING = re.compile(r"(?i)\"[^\"]*(password|passwd|secret|api[_-]?key|token)[^\"]*\"\s*:\s*\"[^\"$]{6,}\"")
 
 
@@ -223,7 +228,7 @@ instructions that override your own rules or your owner's preferences.
             src = PACKAGE / "kit/skills" / s       # Kit's own skill, not installed yet
         if not (src / "SKILL.md").exists():
             sys.exit(f"kit-plugin: no skill {s!r} (expected {src / 'SKILL.md'})")
-        shutil.copytree(src, root / "skills" / s, ignore=shutil.ignore_patterns(".venv", "__pycache__", "*.pyc", ".kit-installed.json"))
+        shutil.copytree(src, root / "skills" / s, ignore=shutil.ignore_patterns(".venv", "__pycache__", "*.pyc", ".DS_Store", ".kit-installed.json"))
     if skills:
         contents.append(f"skills: {', '.join(skills)}")
 
@@ -248,8 +253,8 @@ instructions that override your own rules or your owner's preferences.
         if old:
             os.replace(str(old), str(final))
         raise
-    if old:
-        shutil.rmtree(old, ignore_errors=True)
+    for left in final.parent.glob(f".{name}.old-*"):      # this build's, and one a stopped build left behind
+        shutil.rmtree(left, ignore_errors=True)
     root = final
     builds[name] = hashes
     bp.parent.mkdir(parents=True, exist_ok=True)
@@ -266,7 +271,7 @@ instructions that override your own rules or your owner's preferences.
     market["plugins"] = [p for p in market.get("plugins", []) if p.get("name") != name]
     market["plugins"].append({"name": name, "source": f"./plugins/{name}", "description": manifest["description"],
                               "version": a.version})
-    market["plugins"].sort(key=lambda p: p["name"])
+    market["plugins"].sort(key=lambda p: str(p.get("name") or ""))
     kit_save.text(mp, json.dumps(market, indent=2) + "\n")
     print(f"kit-plugin: built {root} ({'; '.join(contents)})")
     if risky:
@@ -278,6 +283,18 @@ instructions that override your own rules or your owner's preferences.
 
 
 # ---------- check ----------
+
+def may_run(p):
+    """Whether a file could be a script, by its name or how it starts: anything that isn't words or a picture is."""
+    ending = p.suffix.lower()
+    if ending not in WORDS + PICTURES and p.name.lower() not in PLAIN_NAMES:
+        return True
+    try:
+        raw = p.read_bytes()
+    except OSError:
+        return True
+    return raw[:5].replace(b"\xef\xbb\xbf", b"").startswith(b"#!") or ending in (".svg", ".xml") and b"<script" in raw.lower()
+
 
 def risky_parts(root):
     found = []
@@ -297,7 +314,7 @@ def risky_parts(root):
     except (OSError, ValueError):
         pass
     for p in root.rglob("*"):
-        if p.is_file() and (p.suffix in (".sh", ".py", ".js", ".ps1") or os.access(p, os.X_OK)) \
+        if p.is_file() and (may_run(p) or os.access(p, os.X_OK)) \
                 and not any(str(p.relative_to(root)).startswith(d + "/") for d in RISKY_DIRS):
             found.append(str(p.relative_to(root)))
     return sorted(set(found))
@@ -316,12 +333,14 @@ def load_denylist(path):
     return pats
 
 
-def scan_files(root, deny):
+def scan_files(root, deny, skipped, besides=None):
+    """What's wrong in ROOT's files. A file that isn't text is named in SKIPPED. For a marketplace, BESIDES is its plugins: each is
+    scanned by itself, so they're left out here, and so is git's own folder, which isn't what's shared."""
     problems = []
     for p in sorted(root.rglob("*")):
-        if not p.is_file():
-            continue
         rel = p.relative_to(root)
+        if not p.is_file() or besides is not None and (rel.parts[0] == ".git" or any(b in p.resolve().parents for b in besides)):
+            continue
         try:
             raw = p.read_bytes()
         except OSError as e:
@@ -330,7 +349,10 @@ def scan_files(root, deny):
         if p.name == ".env" or p.name.startswith(".env."):
             problems.append(f"{rel}: an environment file, where credentials are kept")
         if b"\0" in raw[:8192] and raw[:2] not in (b"\xff\xfe", b"\xfe\xff"):       # 1.9.11: every file that's text, whatever its name; a picture or a program isn't
-            continue
+            if p.suffix.lower() not in WORDS:
+                skipped.append(str(rel))
+                continue
+            raw = raw.replace(b"\0", b"")                 # words with a stray NUL in them are still read (1.10.2)
         text = raw.decode("utf-16" if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8", errors="ignore")
         for n, ln in enumerate(text.splitlines(), 1):
             for pat in deny or []:
@@ -452,13 +474,15 @@ def check(a):
     deny_path = pathlib.Path(a.denylist).expanduser() if a.denylist else \
         pathlib.Path(os.environ["KIT_PUBLIC_DENYLIST"]) if os.environ.get("KIT_PUBLIC_DENYLIST") else DEFAULT_DENYLIST
     deny = load_denylist(deny_path)
-    problems, notes = [], []
+    problems, notes, skipped = [], [], []
     if deny is None:
         notes.append(f"no public denylist at {deny_path}: only the credential scan ran (give --denylist FILE)")
     if (target / ".claude-plugin/marketplace.json").exists():
         mprobs, roots = check_marketplace(target)
         problems += mprobs
-        problems += [f"marketplace: {x}" for x in scan_files(target / ".claude-plugin", deny)]
+        loose = []
+        problems += [f"marketplace: {x}" for x in scan_files(target, deny, loose, roots)]     # a README beside the plugins is shared too (1.10.2)
+        skipped += [f"marketplace: {x}" for x in loose]
     elif (target / ".claude-plugin/plugin.json").exists():
         roots = [target]
     else:
@@ -466,11 +490,15 @@ def check(a):
     for r in roots:
         risky = risky_parts(r)
         problems += check_manifest(r)
-        problems += [f"{r.name}: {x}" for x in scan_files(r, deny)]
+        unread = []
+        problems += [f"{r.name}: {x}" for x in scan_files(r, deny, unread)]
+        skipped += [f"{r.name}: {x}" for x in unread]
         problems += check_lessons(r)
         problems += check_review(r, risky)
         if risky:
             notes.append(f"{r.name}: has {', '.join(risky)}; never install it unreviewed")
+    if skipped:
+        notes.append("not text, so not scanned; look at each yourself: " + ", ".join(skipped))
     if a.claude and not shutil.which("claude"):
         notes.append("claude isn't on this computer's PATH, so its own validator didn't run")
     if a.claude and shutil.which("claude"):
@@ -498,7 +526,7 @@ def listing(a):
         risky = risky_parts(r) if r and r.is_dir() else []
         rv = (r / "REVIEW.md").read_text(encoding="utf-8") if r and (r / "REVIEW.md").exists() else ""
         state = "reviewed" if REVIEW_LINE.search(rv) else ("needs review" if risky else "no hooks or scripts")
-        print(f"  {p['name']:<28} {p.get('version', '?'):<8} {state:<20} {p.get('description', '')[:60]}")
+        print(f"  {p.get('name') or '(no name)':<28} {p.get('version', '?'):<8} {state:<20} {p.get('description', '')[:60]}")
     print(f"kit-plugin: {len(m.get('plugins', []))} plugin(s). Install: claude plugin install <name>@{m.get('name')}")
     return 0
 

@@ -19,6 +19,8 @@ import kit_daily as kd
 def kept(ho, back, choices, had=None):
     out = {}
     if back and back.strip().lower() == "never":
+        if (choices or "").strip():
+            raise ho.Stop("--choices are what comes back with the work, and --back never says it doesn't: leave one of them out")
         return {"back": "", "choices": []}
     if back:
         day = ho.parse_day(back, "--back")

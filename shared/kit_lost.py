@@ -300,7 +300,7 @@ def convert(rows, rec):
             for v in whole:
                 for x in v[:1] if any(k == "one" for k, _n in r["steps"]) else v:
                     for kind, n in r["steps"]:
-                        x = n.get(x, "?") if kind == "codes" else (_step(kind, n, x)[0] or "")
+                        x = n.get(x, f"?{x}") if kind == "codes" else (_step(kind, n, x)[0] or "")
                     out.append(x)
             output.setdefault(key(t), []).extend(out)
     for k in vals:

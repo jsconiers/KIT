@@ -24,6 +24,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_mdtable  # noqa: E402
+import kit_width  # noqa: E402
 
 DATA = pathlib.Path(__file__).resolve().parent.parent / "data" / "csf2.json"
 STATUS = {"yes": "yes", "y": "yes", "addressed": "yes",
@@ -263,7 +264,7 @@ def main(argv):
             print(f"kit-csf: not a folder: {a.portfolio}", file=sys.stderr)
             return 2
         p, maps = portfolio(a.portfolio, funcs, cats)
-        print(json.dumps(dict(p, source=d["source"]), indent=2) if a.json else portfolio_report(p, d["source"]))
+        print(json.dumps(dict(p, source=d["source"]), indent=2) if a.json else "\n".join(kit_width.fit([portfolio_report(p, d["source"])])))
         if not maps:
             return 2
         errs = any(m["invalid_ids"] or m["bad_status"] or m["duplicates"] for m in maps)
@@ -282,7 +283,7 @@ def main(argv):
         print(f"kit-csf: no CSF mapping table (with ID and Addressed? columns) in {a.mapping}", file=sys.stderr)
         return 2
     r.pop("categories")
-    print(json.dumps(dict(r, source=d["source"]), indent=2) if a.json else report(r, cats, d["source"]))
+    print(json.dumps(dict(r, source=d["source"]), indent=2) if a.json else "\n".join(kit_width.fit([report(r, cats, d["source"])])))
     if r["invalid_ids"] or r["bad_status"] or r["duplicates"]:
         return 1
     return 1 if a.strict and (r["blank"] or r["missing"]) else 0

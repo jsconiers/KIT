@@ -183,14 +183,41 @@ def drawio_measure(models):
                     fs = float(st.get("fontSize") or DRAWIO_DEFAULT_FONT)
                 except ValueError:
                     fs = DRAWIO_DEFAULT_FONT
-                for m in FONT_RX.finditer(html.unescape(value)):      # sizes set inside an HTML label
-                    if (m.group(2) or "px").lower() in ("px", "pt"):
-                        fs = min(fs, float(m.group(1)) * (4 / 3 if (m.group(2) or "").lower() == "pt" else 1))
+                cell = fs
+                for m in FONT_RX.finditer(html.unescape(value)):      # sizes set inside an HTML label; em and % are of its cell's (1.10.2)
+                    unit = (m.group(2) or "px").lower()
+                    if unit != "rem":
+                        fs = min(fs, float(m.group(1)) * {"pt": 4 / 3, "em": cell, "%": cell / 100}.get(unit, 1))
                 sizes.append(fs)
                 labels += 1
     if not sizes or not xs or max(x2s) <= min(xs):         # no width at all can't be scaled to the page
         return None
     return min(sizes), max(x2s) - min(xs), labels
+
+
+def svg_font_texts(root):
+    """The places in an SVG that set the size of text in it (1.10.2): its elements' own sizes, and the style rules something in it can use. A
+    comment, the metadata, or a rule nothing uses, as drawing programs leave, sets none."""
+    own, sheets, names = [], [], {"class": set(), "id": set()}
+
+    def walk(el):
+        tag = el.tag.rsplit("}", 1)[-1] if isinstance(el.tag, str) else ""
+        if not tag or tag in ("metadata", "desc", "title"):
+            return
+        if tag == "style":
+            sheets.append("".join(el.itertext()))
+            return
+        names["class"].update((el.get("class") or "").split())
+        names["id"].add(el.get("id"))
+        own.extend([f'font-size="{el.get("font-size")}"'] * bool(el.get("font-size")) + [el.get("style") or ""])
+        for x in el:
+            walk(x)
+    walk(root)
+    for css in sheets:
+        for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", re.sub(r"(?s)/\*.*?\*/", "", css)):
+            if any(all(n in names["class" if dot == "." else "id"] for dot, n in re.findall(r"([.#])([\w-]+)", s)) for s in sel.split(",")):
+                own.append(body)
+    return own
 
 
 def svg_measure(text):
@@ -209,7 +236,7 @@ def svg_measure(text):
     if not width:
         width = svg_user_len(root.get("width"))
     sizes = []
-    for m in FONT_RX.finditer(text):
+    for m in (m for part in svg_font_texts(root) for m in FONT_RX.finditer(part)):
         unit = (m.group(2) or "px").lower()
         if unit in ("em", "rem", "%"):
             continue
@@ -232,7 +259,8 @@ def measure(data, name, placed_pt, assume_pt):
     if ext in (".emf", ".wmf", ".emz", ".wmz"):
         return dict(out, kind="vector (EMF/WMF)", status="not measured",
                     note="a picture pasted from Visio or another Office app: open the document and look")
-    if ext == ".svg" or data[:5] in (b"<?xml", b"<svg ") or b"<svg" in data[:400]:
+    raster = data[:8] == b"\x89PNG\r\n\x1a\n" or data[:3] == b"\xff\xd8\xff"           # whatever letters its first bytes happen to hold (1.10.2)
+    if not raster and (ext == ".svg" or data[:5] in (b"<?xml", b"<svg ") or b"<svg" in data[:400]):
         text = data.decode("utf-8", "replace")
         sm = svg_measure(text)
         if not sm:

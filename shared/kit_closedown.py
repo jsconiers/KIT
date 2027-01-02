@@ -137,9 +137,14 @@ def _found(s, verb):
     return [{"kind": k, "thing": " ".join(t.split()), "words": {re.sub(r"s$", "", w) for w in re.findall(r"[a-z0-9][\w-]{2,}", s.lower())} - SMALL} for k, _a, _b, t in sorted(out, key=lambda r: r[1])] if out and verb else []
 
 
+APART = re.compile(r"(?i)(?:;|\bbut\b)(?!\s*(?:(?:it|that|this|they|which)\b(?:'s|'re)?\s*)?(?:(?:is|are|was|were)\s+)?(?:not yet|still|outstanding|pending)\b)")
+
+
 def _done(s):
-    """Whether a sentence says something was removed, and not that it's still to be."""
-    return any(not NOT_YET.search(s[max(0, m.start() - 26):m.start()]) for m in GONE.finditer(s)) and not re.search(r"(?i)\b(?:not yet|still open|outstanding|pending)\b", s)
+    """Whether a sentence says something was removed, and not that it's still to be. Each side of a semicolon or a "but" is read by itself
+    (1.10.2: "the login was revoked; the final invoice is pending"), unless what follows only says more of the same: "; still pending"."""
+    return any(any(not NOT_YET.search(c[max(0, m.start() - 26):m.start()]) for m in GONE.finditer(c)) and not re.search(r"(?i)\b(?:not yet|still open|outstanding|pending)\b", c)
+               for c in APART.split(s))
 
 
 def asks(units):

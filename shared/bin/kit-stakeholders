@@ -647,7 +647,7 @@ def recorded_raci(pdir):
                 act = re.sub(r"\*+", "", row[0]).strip()
                 if empty(act):
                     continue
-                was = (drafted or {}).get(row[0].strip(), {})
+                was = (drafted or {}).get(act) or (drafted or {}).get(row[0].strip(), {})
                 cellmap = {}
                 for i, c in enumerate(row[1:], 1):
                     if i >= len(h) or "*" in c or i not in rcols:
@@ -855,15 +855,19 @@ def prep(root, role, only=None):
             on_them.append({"what": f"handed off ({h.get('id', '')}): {kd.clip(h.get('what', ''), 100)}",
                             "due": kd.fmt(by) if by else "", "since": kd.parse_date(h.get("added", ""))})
     # open questions they own
+    unread = []                               # what couldn't be read is said on the page, not shown as nothing there (1.10.2)
     tool = BIN / "kit-questions"
     if tool.exists():
         import subprocess
         try:
             r = subprocess.run([sys.executable, str(tool), "register", "--json", "--root", str(root)],
                                capture_output=True, text=True, timeout=120)
-            rows = json.loads(r.stdout or "{}").get("open", []) if r.returncode == 0 else []
-        except (OSError, ValueError, subprocess.SubprocessError):
+            rows = json.loads(r.stdout)["open"] if r.returncode == 0 else None
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            rows = None
+        if rows is None:
             rows = []
+            unread.append("questions")
         for q in rows:
             if names_role(q.get("owner", ""), role, canon) and (not only or q.get("project") == only):
                 wait = q.get("waited")
@@ -900,9 +904,9 @@ def prep(root, role, only=None):
                     decisions.append(f"{aid} {r.get('title', '')}: proposed" + (f" {kd.fmt(d)}" if d else "") + ", to decide")
                 elif st.startswith(("accepted", "approved", "adopted", "decided")) and d and (today - d).days <= 30:
                     decisions.append(f"{aid} {r.get('title', '')}: {r.get('status')} {kd.fmt(d)}")
-        except Exception:  # noqa: BLE001 - decisions are a nice-to-have on the page
+        except Exception:  # noqa: BLE001 - decisions are a nice-to-have on the page, and it says when they couldn't be read (1.10.2)
             kit_logs.note()
-            pass
+            unread.append("decisions")
     # the last minutes they were in
     last = []
     for p in projects:
@@ -928,7 +932,7 @@ def prep(root, role, only=None):
     for d in [d for d in decisions if d.endswith("to decide")][:2]:
         points.append(f"Decide: {d}")
     return {"role": label, "recognised": bool(canon), "projects": projects, "on_you": on_you, "on_them": on_them,
-            "decisions": decisions, "last_minutes": last, "points": points}
+            "decisions": decisions, "last_minutes": last, "points": points, "unread": unread}
 
 
 def prep_text(r):
@@ -947,13 +951,15 @@ def prep_text(r):
              f"{'s' if len(r['on_you']) != 1 else ''} they're waiting on from you, {len(r['on_them'])} you're waiting on "
              f"from them, {len(r['decisions'])} decision{'s' if len(r['decisions']) != 1 else ''}. By role only; "
              "a draft for you, nothing sent.", ""]
-    lines += ["## Talking points", ""] + ([f"{i}. {p}" for i, p in enumerate(r["points"], 1)] or ["- Nothing pressing."]) + [""]
+    lines += ["## Talking points", ""] + ([f"{i}. {p}" for i, p in enumerate(r["points"], 1)] or ["- Nothing pressing" + (" in what could be read." if r["unread"] else ".")]) + [""]
     lines += ["## Their projects", ""] + ([f"- {p['project']}" + (" (signs off)" if p["signoff"] else "")
                                           + (" (decides)" if p["decider"] else "") + f": {', '.join(p['sources'])}"
                                           for p in r["projects"]] or ["- None found in the library."]) + [""]
     lines += ["## Waiting on you", ""] + ([item(x) for x in r["on_you"]] or ["- Nothing."]) + [""]
-    lines += ["## Waiting on them", ""] + ([item(x) for x in r["on_them"]] or ["- Nothing."]) + [""]
-    lines += ["## Decisions on their projects", ""] + ([f"- {d}" for d in r["decisions"]] or ["- None in the last 30 days, none waiting."]) + [""]
+    lines += ["## Waiting on them", ""] + ([item(x) for x in r["on_them"]] + (["- Their open questions couldn't be read, so any of those are missing here (kit-questions register)."]
+                                                                                        if "questions" in r["unread"] else []) or ["- Nothing."]) + [""]
+    lines += ["## Decisions on their projects", ""] + ([f"- {d}" for d in r["decisions"]] + (["- The decision records couldn't all be read, so one may be missing here (kit-decisions)."]
+                                                                                                         if "decisions" in r["unread"] else []) or ["- None in the last 30 days, none waiting."]) + [""]
     lines += ["## The last minutes they were in", ""] + ([f"- {x}" for x in r["last_minutes"]] or ["- None found."]) + [""]
     if not r["recognised"]:
         lines.append(f"\"{r['role']}\" isn't on the role list, so it was matched by its words.")

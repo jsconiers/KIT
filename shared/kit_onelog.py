@@ -114,9 +114,12 @@ class _Read:
     def runs(self):
         for day in self.days():
             where = f"{LOGS}/{day}.log"
-            modes = sorted({m.group(1) for w, t in kit_attempts.lines(self.kit, day) if w for m in [re.match(rf"start ({kit_attempts.MODE})", t)] if m})
+            log = kit_attempts.lines(self.kit, day)
+            ends = {i: (w, m.group(1), int(m.group(2))) for i, (w, t) in enumerate(log) if w for m in [re.match(rf"end ({kit_attempts.MODE}) rc=(-?\d+)", t)] if m}
+            modes = sorted({m.group(1) for w, t in log if w for m in [re.match(rf"start ({kit_attempts.MODE})", t)] if m})
             for mode in modes:
                 for a in kit_attempts.attempts(self.kit, day, mode):
+                    ends.pop(a["at"][2], None)
                     how = {"ok": "done", "failed": f"FAILED (exit {a['rc']})", "timeout": "FAILED: it ran out of time",
                            "unfinished": "has no end in the log: it was stopped, or is going still"}[a["outcome"]]
                     took = f" in {_n(max(1, round(kit_attempts.apart(a['start'], a['end']) / 60)), 'minute')}" if a["end"] else ""
@@ -125,6 +128,8 @@ class _Read:
                         if status in ("failed", "timeout"):
                             self.add(when, "ran", f"the {mode} run", f"its step {_word(step)} {'FAILED' if status == 'failed' else 'FAILED: it ran out of time'}",
                                      f"{LOGS}/steps/{day}-{mode}.jsonl", True)
+            for w, mode, rc in ends.values():                # its start was torn out of the log: it had no row at all (1.10.2)
+                self.add(w, "ran", f"the {mode} run", ("done" if not rc else f"FAILED (exit {rc})") + "; the log doesn't have its start", where, rc != 0)
         for r in self.lines(self.kit / kit_costs.LEDGER):
             bad = r.get("is_error") is True or r.get("rc") not in (0, None, "0")
             self.add(_when(r.get("date")), "ran", _word(r.get("mode"), "a run"), f"a model run on {_word(r.get('model'), 'a model it does not name')}, "

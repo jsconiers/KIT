@@ -331,7 +331,9 @@ def main(argv):
     try:
         life = lifecycle(root, a.today)        # with none given, kit-lifecycle asks Kit's one today itself
     except (Stop, ValueError, OSError, subprocess.TimeoutExpired) as ex:
-        if a.brief:
+        if a.brief:                            # nothing set up has nothing to say; a list that couldn't be read does (1.10.2)
+            if "no inventory" not in str(ex):
+                print(f"Dependency radar\n{WORK} Not checked: kit-lifecycle couldn't say what's ending ({clip(str(ex))}). (kit-depradar)")
             return 0
         print(f"{PROG}: no lifecycle data: {ex}", file=sys.stderr)
         return 2

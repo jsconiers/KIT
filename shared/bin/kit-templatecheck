@@ -883,6 +883,7 @@ def scan_main(argv):
         roots, where = [ka.expand(x) for x in a.roots], "arguments"
     else:
         roots, where = scan_roots()
+    missed = 2 if a.roots and not all(x.is_dir() for x in roots) else 0      # and the exit code says it too (1.10.2)
     for x in roots if a.roots else []:        # said, or a mistyped folder reads as checked and clean (1.10.0)
         if not x.is_dir():
             print(f"kit-templatecheck: no such folder, so it wasn't scanned: {x}", file=sys.stderr)
@@ -905,7 +906,7 @@ def scan_main(argv):
         print(json.dumps(dict(r, where=where), indent=2))
     else:
         print(scan_text(r, where))
-    return 1 if r["counts"]["superseded"] else 0
+    return missed or (1 if r["counts"]["superseded"] else 0)
 
 
 def main(argv=None):

@@ -29,7 +29,7 @@ MORNING.mkdir(parents=True)
 shutil.copy(str(REPO / "shared/schema/config.schema.json"), str(KIT / ".install/shared/schema/config.schema.json"))
 shutil.copy(str(REPO / "shared/morning/config.example"), str(MORNING / "config.example"))
 CONFIG = MORNING / "config"
-CONFIG.write_text((REPO / "shared/morning/config.example").read_text(encoding="utf-8").replace('OWNER_NAME="Alex"', 'OWNER_NAME="Sam Lee"')
+CONFIG.write_text((REPO / "shared/morning/config.example").read_text(encoding="utf-8").replace('OWNER_NAME=""', 'OWNER_NAME="Sam Lee"')
                   .replace('IMPOSTER_NAMES=""', 'IMPOSTER_NAMES="Pastor Lee"').replace('KITMAIL_ME=""', 'KITMAIL_ME="sam@example.com; Lee, Sam"'), encoding="utf-8")
 (KIT / "QUEUE.md").write_text("# Queue\n\n## Sam Lee\n\n## Kit\n\n## Done\n", encoding="utf-8")
 os.environ.update(KIT_DIR=str(KIT), HOME=str(HOME), USERPROFILE=str(HOME), KIT_TODAY="2027-01-05", KIT_NOW="2027-01-05T10:00:00", TZ="America/New_York")

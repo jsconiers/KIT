@@ -130,7 +130,7 @@ def main(argv):
     try:
         today = dt.date.fromisoformat(a.date) if a.date else dt.date.today()
     except ValueError:
-        today = dt.date.today()
+        p.error(f"--date is YYYY-MM-DD, not {a.date!r}")        # today's date in its place answered for another day (1.10.2)
 
     if a.when != "every-run" and not first_monday(today):
         print("not-due")

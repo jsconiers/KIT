@@ -534,6 +534,8 @@ def build(a, root):
     try:
         docs = {k: Doc(v) for k, v in files.items() if k != "poc" and v}
         pocs = [Doc(p) for p in files.get("poc", [])]
+    except OSError as e:
+        sys.exit(f"kit-trace: couldn't read {e.filename or 'a document'} ({e.strerror or e})")
     except (zipfile.BadZipFile, KeyError, ET.ParseError, ValueError) as e:
         sys.exit(f"kit-trace: couldn't read a .docx file ({e})")
 

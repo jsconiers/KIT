@@ -282,7 +282,7 @@ def check_kind(t, value, platform=None, policy=True):
         num(value, t[1], t[2], kind, len(t) > 3 and t[3])
     if kind == "window" and value not in ("", "off"):
         num(value, 1, 1000, "int")
-    if kind == "name" and not re.fullmatch(r"[^\W\d_][\w .'-]{0,59}", value):
+    if kind == "name" and value and not re.fullmatch(r"[^\W\d_][\w .'-]{0,59}", value):
         raise Invalid("must be a name: letters, spaces, hyphens, and apostrophes, up to 60 characters")
     if kind == "ident" and not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,60}", value):
         raise Invalid("must be a field name: letters, digits, and underscores")
@@ -827,9 +827,38 @@ def check_setup(kit=None):
     return out
 
 
-def line_of(text, key):
-    m = re.search(r'"' + re.escape(str(key)) + r'"\s*:', text)
-    return text.count("\n", 0, m.start()) + 1 if m else None
+def json_lines(text):
+    """{path: line} for every key and list item in JSON text, each path written as validate() writes it: a.b, a.list[2].c."""
+    out, stack, line, at = {}, [], 1, 0                       # a stack of [path, list item or None, the key being read or None]
+    for m in re.finditer(r'"(?:[^"\\]|\\.)*"|[{}\[\],:]|[^\s{}\[\],:"]+', text):
+        t, line, at = m.group(), line + text.count("\n", at, m.start()), m.start()
+        top = stack[-1] if stack else None
+        if t in "}]":
+            stack.pop()
+        elif t == ",":
+            if top[1] is None:
+                top[2] = None
+            else:
+                top[1] += 1
+        elif t == ":":
+            continue
+        elif top and top[1] is None and top[2] is None:
+            top[2] = f"{top[0]}.{json.loads(t)}" if top[0] else json.loads(t)
+            out.setdefault(top[2], line)
+        else:
+            here = "" if not top else top[2] if top[1] is None else f"{top[0]}[{top[1]}]"
+            out.setdefault(here, line)
+            if t in "{[":
+                stack.append([here, 0 if t == "[" else None, None])
+    return out
+
+
+def line_for(lines, msg):
+    """The line of what MSG ("a.b[2].c: why") is about, by json_lines(): the nearest thing above it that's there, or 1."""
+    where = max((p for p in lines if p and msg.startswith(p + ":")), key=len, default=msg.split(":", 1)[0])
+    while where and where not in lines:
+        where = re.sub(r"(?:\.?[^.\[\]]+|\[\d+\]|.)$", "", where)
+    return lines.get(where, 1)
 
 
 def check_json(kit=None, only=None):
@@ -861,9 +890,9 @@ def check_json(kit=None, only=None):
             except SchemaError as e:
                 out.append(problem(f"shared/schema/{name}.schema.json", str(e)))
                 continue
+            lines = json_lines(text) if found else {}
             for msg in found:
-                top = msg.split(":", 1)[0].split(".")[0].split("[")[0]
-                out.append(problem(r, msg, line=line_of(text, top) if top != "the file" else None))
+                out.append(problem(r, msg, line=None if msg.startswith("the file:") else line_for(lines, msg)))
     return out
 
 

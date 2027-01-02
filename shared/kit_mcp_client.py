@@ -243,7 +243,10 @@ class HttpServer(_Base):
             if ctype == "text/event-stream":
                 return self._from_sse(resp, msg["id"])
             body = resp.read().decode("utf-8", "replace")
-            return json.loads(body) if body.strip() else None
+            try:
+                return json.loads(body) if body.strip() else None
+            except ValueError:
+                raise McpError(f"{self.name}: the answer to {msg.get('method') or 'a message'} isn't JSON ({ctype or 'no type given'})") from None
 
     def _from_sse(self, resp, rid):
         data = []

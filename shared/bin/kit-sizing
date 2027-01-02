@@ -70,12 +70,13 @@ def parse(pairs, file):
         if k not in INPUTS:
             raise SystemExit(f"kit-sizing: unknown input {k!r} (see --keys)")
         try:
-            whole = not isinstance(INPUTS[k][0], int) or float(v) == int(float(v))
+            n = float(v)
+            whole = not isinstance(INPUTS[k][0], int) or n == int(n)
         except (TypeError, ValueError, OverflowError):
             raise SystemExit(f"kit-sizing: {k} takes a number, not {v!r}") from None
         if not whole:
             raise SystemExit(f"kit-sizing: {k} takes a whole number, not {v}")
-        vals[k] = type(INPUTS[k][0])(float(v)) if isinstance(INPUTS[k][0], int) else float(v)
+        vals[k] = type(INPUTS[k][0])(n) if isinstance(INPUTS[k][0], int) else n
     if int(vals["tier"]) not in TIERS:
         raise SystemExit("kit-sizing: tier must be 1, 2, or 3")
     return vals, given

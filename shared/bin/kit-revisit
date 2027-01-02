@@ -208,8 +208,8 @@ def radar_releases():
     entries = data.get("entries", data) if isinstance(data, dict) else data
     out = []
     for e in entries if isinstance(entries, list) else []:
-        if isinstance(e, dict) and e.get("product") and str(e.get("cycle", e.get("version", ""))).strip():
-            out.append((str(e["product"]), str(e.get("cycle", e.get("version")))))
+        if isinstance(e, dict) and e.get("product") and str(e.get("cycle") or e.get("version") or "").strip():
+            out.append((str(e["product"]), str(e.get("cycle") or e.get("version"))))
     return out, radar
 
 

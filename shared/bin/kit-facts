@@ -235,6 +235,13 @@ def cmd_lib_show(a):
     return 0
 
 
+def valid_days(text):
+    """--valid-days: a whole number of days, 1 or more; 0 used to mean a year, and -1 a fact that had expired already (1.10.2)."""
+    if not re.fullmatch(r"\d{1,5}", text.strip()) or int(text) < 1:
+        raise argparse.ArgumentTypeError(f"a whole number of days, 1 or more, not {text}")
+    return int(text)
+
+
 def expires_from(a, verified):
     if getattr(a, "expires", None):
         return parse_date(a.expires)
@@ -658,7 +665,7 @@ def main(argv=None):
             s.add_argument("--verified", help="when it was verified (default today)")
             s.add_argument("--by", help="who verified it, by role")
         s.add_argument("--expires", help="when it must be verified again")
-        s.add_argument("--valid-days", dest="valid_days", type=int)
+        s.add_argument("--valid-days", dest="valid_days", type=valid_days)
         s.add_argument("--scope", help="where it applies, such as 'payments; cards' (default: everywhere)")
         s.add_argument("--write", action="store_true")
     s = lsub.add_parser("remove")

@@ -42,6 +42,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_ledger  # noqa: E402
 import kit_mdtable  # noqa: E402
 import kit_daily as kd  # noqa: E402
+import kit_runconfig  # noqa: E402
 
 LOG = kd.KIT / "memory/accomplishments.md"
 SEEN = kd.KIT / "memory/.accomplishments-seen.json"   # keys of every source item already collected
@@ -91,6 +92,8 @@ def from_queue():
             continue                      # an owner's item without [work] may be personal
         d = kd.parse_date(re.search(r"done (\d{2}-[A-Z][a-z]{2}-\d{4})", rest).group(1)) \
             if re.search(r"done (\d{2}-[A-Z][a-z]{2}-\d{4})", rest) else None
+        if not d and re.search(r"done \d", rest):
+            print(f"kit-wins: the day \"{title[:60]}\" was done can't be read in QUEUE.md, so it's counted as today", file=sys.stderr)
         out.append({"date": d or kd.today(), "text": title.replace("[work]", "").strip(), "src": "queue"})
     for ln in kd.section(lines, "Sprint"):
         m = re.match(r"^- \[x\] \*\*(.+?)\*\*", ln, re.I)
@@ -277,8 +280,7 @@ def month_data(a, b):
     prev_a, _ = month_bounds(f"{(a - dt.timedelta(days=1)):%Y-%m}")
     recs = [r for r in kc.entries() if kc.month_of(r) == ym]
     prev = [r for r in kc.entries() if kc.month_of(r) == f"{prev_a:%Y-%m}"]
-    patterns = (re.search(r'^MONTH_REPORT_MODES="([^"]*)"', kd.read(kd.CONFIG), re.M) or [None, WORK_MODES])[1].split() \
-        or WORK_MODES.split()
+    patterns = (kit_runconfig.read(kd.CONFIG).get("MONTH_REPORT_MODES") or WORK_MODES).split() or WORK_MODES.split()
     kinds, other = {}, {"runs": 0, "spend": 0.0}
     for r in recs:
         m = r.get("mode", "?")

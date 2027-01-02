@@ -468,9 +468,9 @@ counts["files looked at for their own settings reader"] = len([p for p in py if 
 #   - a shared module that loads a command file as if it were a module is one of the ones that already did (LOADS_A_COMMAND): the
 #     working parts of a command belong in a module with its own name (kit_costs, kit_libtext, kit_libsearch were the first out).
 BOTTOM = {"kit_save", "kit_day", "kit_moves", "kit_args", "kit_runconfig", "kit_lock", "kit_call", "kit_closed", "kit_logs", "kit_mdtable", "kit_recur", "kit_read", "kit_shown",
-          "kit_discreet", "kit_libtext", "kit_opts", "kit_untrusted", "kit_sharing", "kit_records", "kit_steps", "kit_holds", "kit_stuck", "kit_spoken", "kit_door", "kit_refusals"}
+          "kit_discreet", "kit_libtext", "kit_opts", "kit_untrusted", "kit_sharing", "kit_records", "kit_steps", "kit_holds", "kit_stuck", "kit_spoken", "kit_door", "kit_refusals", "kit_width"}
 RECORDS = {"kit_ledger", "kit_runs", "kit_undo", "kit_halfway", "kit_queue", "kit_daily", "kit_formats", "kit_drafts", "kit_libsearch", "kit_costs", "kit_limits", "kit_amounts"}
-LOADS_A_COMMAND = {"kit_canary": "it runs each command it watches", "kit_contracts": "it tries a command's output against its contract", "kit_sync_core": "the to-do list's own rules",
+LOADS_A_COMMAND = {"kit_auditchecks": "it goes by connector-guard's own lists of reading and writing words, so the two can't differ", "kit_canary": "it runs each command it watches", "kit_contracts": "it tries a command's output against its contract", "kit_sync_core": "the to-do list's own rules",
                    "doctor": "it asks two commands for their checks", "kit_archdocs": "kit-arch's parts were commands first", "kit_home": "the home page shows three commands' answers",
                    "reminders_sync": "the to-do list's own rules", "kit_archsys": "kit-arch's parts were commands first", "kit_settings_ui": "one page of the settings is a command's"}
 shared_mods = {p.stem: p for p in (ROOT / "shared").glob("*.py")}

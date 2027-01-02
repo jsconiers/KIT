@@ -65,8 +65,9 @@ def cmd_packet(argv):
             (note if ok else why).append((it["kind"], said))
         if "![" in text and not any(it["kind"] == "image" for it in here):
             why.append(("image", "it isn't in the scan, so nothing says whose it is"))
-        m = SIGNED.search(text)
-        if m and words_in(m.group(1)) < 25 and not here:
+        # a cleared poem or block quotation covers the lines inside it, and nothing else in the paragraph does (1.10.2)
+        whole = any(it["kind"] != "image" and ", paragraph " not in it["where"] for it in here)
+        if not whole and any(words_in(m.group(1)) < 25 for m in SIGNED.finditer(text)):
             why.append(("short quotation", "somebody's name or a citation is on it, and the rights log keeps only the longer ones"))
         if c != last:
             body += [f"## {c}"]

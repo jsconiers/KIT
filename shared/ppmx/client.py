@@ -241,7 +241,7 @@ class Client:
                 if len(recent) < self.settings.rate_per_minute:
                     recent.append(now)
                     if len(self._calls) > 1000:       # forget callers who've gone quiet
-                        for k in [k for k, q in self._calls.items() if not q]:
+                        for k in [k for k, q in self._calls.items() if not q or now - q[-1] >= 60]:
                             self._calls.pop(k, None)
                     return
                 wait = 60 - (now - recent[0])

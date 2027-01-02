@@ -235,7 +235,7 @@ rc, out, err = run(home, "kit-lane", "jobs", "move", "clean", "--to", "big", "--
 check(rc == 0 and "Moved. To put it back: kit-lane jobs back clean --yes" in out and json.loads(STATE.read_text())["jobs"]["clean"]["to"] == "big", "jobs: moved on your yes, with how to undo it", (rc, out, err))
 rc, out, err = run(home, "kit-lane", "run", "clean", "--input", str(notes))
 check(rc == 0 and asked()[-1] == "big-cloud", "jobs: the file you name goes there next time", (out, err))
-rc, out, err = run(home, "kit-lane", "sent")
+rc, out, err = run(home, "kit-lane", "sent", today=__import__("datetime").date.today().isoformat())      # the log goes by the real day
 check("small-home" in out and "big-cloud" not in out, "jobs: and isn't counted as having gone to the home model", out + err)
 rc, out, err = run(home, "kit-lane", "run", "summarize", "--input", str(notes))
 check(asked()[-1] == "small-home", "jobs: no other job moves with it", (out, err))

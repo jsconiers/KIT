@@ -291,6 +291,42 @@ deliver() {
 # A notice that's sent once: done when it went, and when it may have (exit 3: Messages didn't answer in time), so the next skipped
 # run doesn't text it again (1.9.12). One that didn't go is tried again.
 notice_once() { deliver "$1" nobrief >> "$LOG" 2>&1; local nrc=$?; [ $nrc -eq 0 ] || [ $nrc -eq 3 ]; }
+# A notice that a run failed or was skipped: the log says it was sent only when it was (1.10.2). One that didn't go is kept, with the time it's
+# from, and the next run that gets its own text out tries it again (send_kept). Usage: send_notice <text file> <what it is>
+send_notice() {
+  local nrc; deliver "$1" nobrief >> "$LOG" 2>&1; nrc=$?
+  case $nrc in
+    0) echo "== sent $2 notice" >> "$LOG"; return 0 ;;
+    3) echo "== sent $2 notice, in part, or a side needs checking" >> "$LOG"; return 0 ;;
+  esac
+  local said="== $2 notice couldn't be sent (exit $nrc)"
+  [ "$2" = "failure" ] && said="== delivery failed: the failure notice couldn't be sent (exit $nrc)"     # the words the health check looks for
+  if [ -z "$TEST" ] && print -r -- "From $(date '+%a %d-%b %H:%M'), when it couldn't be sent: $(cat "$1")" > "$LOGDIR/unsent-notice-$MODE.txt"; then
+    said+="; it's kept, and the next run that sends its text tries it again"
+  fi
+  echo "$said" >> "$LOG"
+  return 1
+}
+send_kept() {
+  [ -z "$TEST" ] || return 0
+  local f try nrc
+  for f in "$LOGDIR"/unsent-notice-*.txt(N); do
+    try="$f.trying"
+    mv -f "$f" "$try" 2>/dev/null || continue      # taken first, so two runs that end together don't both send it
+    deliver "$try" nobrief >> "$LOG" 2>&1; nrc=$?
+    if [ $nrc -eq 0 ] || [ $nrc -eq 3 ]; then echo "== an earlier notice went now (${f:t})" >> "$LOG"; rm -f "$try"
+    elif [ -f "$f" ]; then rm -f "$try"            # a newer one came meanwhile
+    else mv -f "$try" "$f"; fi
+  done
+}
+# The dashboard, rebuilt. What it has to say, and that it couldn't be, goes in the log (1.10.2).
+build_dashboard() {
+  [ -f "$KIT/.install/shared/dashboard.py" ] || return 0
+  local out dbrc
+  out=$(python3 "$KIT/.install/shared/dashboard.py" 2>&1 >/dev/null); dbrc=$?
+  [ -n "$out" ] && print -r -- "$out" | tail -3 >> "$LOG"
+  [ $dbrc -eq 0 ] || echo "== $(date) the dashboard couldn't be rebuilt (exit $dbrc), so the page is an older one" >> "$LOG"
+}
 # A text that didn't go is kept for kit-replay --resend with its work and personal versions beside it (1.8.10:
 # briefs/unsent-MODE-work.txt and -personal.txt), so a resend gives each side its own text, as the run would have:
 # deliver.py finds them next to briefs/unsent-MODE.txt. A text that went clears all three.
@@ -408,16 +444,34 @@ run_outlook() {   # a replay: the check, then the calendar copy if Outlook answe
               python3 "$KIT/.install/shared/bin/kit-calcache" save >> "$LOG" 2>&1 ;;
   esac
 }
+# A check with a limit (1.10.2): a health check or an audit that hung held the brief for good. What it started is stopped with it. Exit 142 when it
+# ran over, as with the other steps. Usage: limited SECONDS COMMAND...
+CHECK_LIMIT=${KIT_TEST_CHECK_LIMIT:-300}
+limited() {
+  perl -e 'my $s = shift; my $p = fork; exit 127 unless defined $p; if (!$p) { setpgrp; exec @ARGV; exit 127 }
+           $SIG{ALRM} = sub { kill "TERM", -$p; sleep 1; kill "KILL", -$p; exit 142 };
+           alarm $s; waitpid $p, 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$@"
+}
 run_health() {
   [ -f "$KIT/.install/shared/doctor.py" ] || return 0
-  python3 "$KIT/.install/shared/doctor.py" --brief > briefs/health.txt 2>&1
+  limited "$CHECK_LIMIT" python3 "$KIT/.install/shared/doctor.py" --brief > briefs/health.txt 2>&1
   local hrc=$?
+  if [ "$hrc" -eq 142 ]; then
+    echo "WARN: Health check: it gave no answer in $CHECK_LIMIT seconds and was stopped, so nothing was checked today." > briefs/health.txt
+    echo "== $(date) $MODE: the health check was stopped after $CHECK_LIMIT s; the run goes on without it" >> "$LOG"
+    step_rec health timeout "over $CHECK_LIMIT s"; return 0
+  fi
   [ -s briefs/health.txt ] && step_rec health ok || step_rec health failed "doctor.py --brief wrote nothing (exit $hrc)"
 }
 run_audit() {
   [ -f "$KIT/.install/shared/bin/kit-audit" ] || return 0
   local am=--daily arc; [ "$REC_MODE" = "weekly" ] && am=--weekly
-  python3 "$KIT/.install/shared/bin/kit-audit" "$am" >/dev/null 2>&1; arc=$?
+  limited "$CHECK_LIMIT" python3 "$KIT/.install/shared/bin/kit-audit" "$am" >/dev/null 2>> "$LOG"; arc=$?
+  if [ "$arc" -eq 142 ]; then
+    echo "WARN: Audit: kit-audit $am gave no answer in $CHECK_LIMIT seconds and was stopped; briefs/audit.txt is from an earlier run." >> briefs/health.txt
+    echo "== $(date) $MODE: the audit was stopped after $CHECK_LIMIT s; the run goes on without it" >> "$LOG"
+    step_rec audit timeout "over $CHECK_LIMIT s"; return 0
+  fi
   [ "$arc" -eq 0 ] && step_rec audit ok || step_rec audit failed "kit-audit $am exit $arc"
 }
 run_connectors() {
@@ -457,19 +511,19 @@ if [ "$MODE" = "eod" ] && [ "${EOD_MODEL:-off}" != "on" ] && [ -f "$KIT/.install
   if [ "$rc" -eq 0 ] && [ -s "$TEXT" ]; then
     deliver "$TEXT" >> "$LOG" 2>&1; drc=$?
     if ! { decide sent --mode "$MODE" --code "$drc" && sent_known "$drc"; }; then own_sent "$drc"; fi
-    [ "${ANSWER[keep]}" = "yes" ] && keep_unsent "$TEXT" || clear_unsent
+    if [ "${ANSWER[keep]}" = "yes" ]; then keep_unsent "$TEXT"; else clear_unsent; fi
     [ "${ANSWER[done]}" = "yes" ] && [ -z "$TEST" ] && touch "$DONE"
     echo "== ${ANSWER[say]}" >> "$LOG"
+    [ "$drc" -eq 0 ] && send_kept
   else
     [ "$rc" -eq 0 ] && rc=1
     echo "Kit's end-of-day wrap didn't finish (rc=$rc). Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/failure-$MODE.txt"
-    deliver "$LOGDIR/failure-$MODE.txt" nobrief >> "$LOG" 2>&1
-    echo "== sent failure notice" >> "$LOG"
+    send_notice "$LOGDIR/failure-$MODE.txt" failure
   fi
   echo "== $(date) end eod rc=$rc" >> "$LOG"
   run_alerts
   save_history "auto: $MODE run $TODAY"
-  [ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
+  build_dashboard
   exit 0
 fi
 
@@ -582,11 +636,12 @@ finish_replay() {
   echo "== $(date) replay of the $RR run of $RD finished" >> "$LOG"
   run_alerts
   save_history "auto: replay of the $RR run $RD"
-  [ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
+  build_dashboard
   exit 0
 }
 finish() {
   [ "$MODE" = "replay" ] && finish_replay
+  [ -s "$TEXT" ] && [[ "$(cat "$TEXT")" != *[^[:space:]]* ]] && : > "$TEXT"     # blank lines aren't a text (1.10.2)
   # Degraded fallback: if the morning run wrote no short text (it failed, timed out, or the budget
   # stopped it), kit-degraded writes the brief and texts from Kit's files so a brief still arrives.
   DR=""
@@ -648,14 +703,18 @@ finish() {
   if [ "${ANSWER[do]}" = "text" ]; then
     deliver "$TEXT" >> "$LOG" 2>&1; drc=$?
     if ! { decide sent --mode "$MODE" --code "$drc" && sent_known "$drc"; }; then own_sent "$drc"; fi
-    [ "${ANSWER[keep]}" = "yes" ] && keep_unsent "$TEXT" || clear_unsent
+    if [ "${ANSWER[keep]}" = "yes" ]; then keep_unsent "$TEXT"; else clear_unsent; fi
   elif [ "${ANSWER[do]}" = "notice" ]; then
-    print -r -- "${ANSWER[notice]}" > "$LOGDIR/failure-$MODE.txt"
-    deliver "$LOGDIR/failure-$MODE.txt" nobrief >> "$LOG" 2>&1
+    local words="${ANSWER[notice]}"
+    [ -n "$DEGRADED_REASON" ] && words="${words/rc=0/$DEGRADED_REASON}"     # why there was no model run, when that's it
+    print -r -- "$words" > "$LOGDIR/failure-$MODE.txt"
+    send_notice "$LOGDIR/failure-$MODE.txt" failure || ANSWER[detail]="no text, and the failure notice couldn't be sent"
+    ANSWER[say]=""
   fi
   [ "${ANSWER[done]}" = "yes" ] && [ -z "$TEST" ] && touch "$DONE"
-  echo "== ${ANSWER[say]}" >> "$LOG"
+  [ -n "${ANSWER[say]}" ] && echo "== ${ANSWER[say]}" >> "$LOG"
   step_rec delivery "${ANSWER[step]}" ${ANSWER[detail]:+"${ANSWER[detail]}"}
+  [ "${ANSWER[step]}" = "delivered" ] && send_kept
 
   # The quiet-day state moves only with a brief that went (1.8.27): kit-quietday check saved today's state as a
   # candidate, and a run that failed or was canceled leaves the next brief comparing with the last one that went.
@@ -689,12 +748,12 @@ finish() {
   if [[ "$MODE" = (morning|weekly) ]] && [ -z "$TEST" ] && [ -f "$KIT/.install/state/first-run.json" ]; then
     rm -f "$LOGDIR/update-notice.txt"
     perl -e 'alarm shift; exec @ARGV' 300 python3 "$KIT/.install/shared/bin/kit-update" --first-run "$MODE" >> "$LOG" 2>&1 || true
-    [ -s "$LOGDIR/update-notice.txt" ] && deliver "$LOGDIR/update-notice.txt" nobrief >> "$LOG" 2>&1
+    [ -s "$LOGDIR/update-notice.txt" ] && send_notice "$LOGDIR/update-notice.txt" update
   fi
 
   # Save the day's changes to Kit's private local history (never pushed), then refresh the dashboard.
   save_history "auto: $MODE run $TODAY"
-  [ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
+  build_dashboard
 
   # A trial week (1.9.13; kit-preview version): the day's comparison, last of all, once the brief went. Both locks are let go first, so
   # nothing waits on it: it writes only its own record, and each version works on a throwaway copy.
@@ -869,8 +928,7 @@ else
   echo "== $(date) $MODE run skipped: $LOCK_REASON (Kit never runs two at once)" >> "$LOG"
   step_rec model skipped "$LOCK_REASON"
   echo "Kit · Skipped: the $MODE run didn't start because $LOCK_REASON, $SKIP_WHY. Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/skipped-$MODE.txt"
-  deliver "$LOGDIR/skipped-$MODE.txt" nobrief >> "$LOG" 2>&1
-  echo "== sent skip notice" >> "$LOG"
+  send_notice "$LOGDIR/skipped-$MODE.txt" skip
   run_alerts
   exit 0
 fi
@@ -916,7 +974,7 @@ if [ -n "$RESEND" ]; then
       echo "== resend failed" >> "$LOG"
     fi
   fi
-  [ -f "$KIT/.install/shared/dashboard.py" ] && python3 "$KIT/.install/shared/dashboard.py" >/dev/null 2>&1
+  build_dashboard
   exit 0
 fi
 # The runner's own steps before the model, each a function here, in the order kit_runner.py first gives both runners (1.10.1): Outlook, the
@@ -1117,7 +1175,8 @@ fi
 # Usage-limit early warning (USAGE_LIMIT_MONTHLY_USD): kit-cost prints one line when this month's spend
 # or its projection nears the per-user API limit.
 if [ -f "$KIT/.install/shared/bin/kit-cost" ]; then
-  LIMIT_WARN=$(python3 "$KIT/.install/shared/bin/kit-cost" limit --brief 2>/dev/null)
+  LIMIT_WARN=$(python3 "$KIT/.install/shared/bin/kit-cost" limit --brief 2>> "$LOG") \
+    || echo "== $(date) $MODE: the usage limit couldn't be checked (kit-cost), so the run has no warning of it" >> "$LOG"
   [ -n "$LIMIT_WARN" ] && PROMPT_TEXT+=$'\n\n'"Usage limit: add this line, as written, to the health section of what you write and to the health problems at the top of the text: $LIMIT_WARN"
 fi
 case "$COST_LEVEL" in
@@ -1184,6 +1243,7 @@ if [ "$MODE" = "morning" ] && [ "${TICKET_WATCH:-off}" = "on" ] && [ -f "$SHARED
   else
     echo "== $(date) morning: ticket watcher ${TICKET_LINES[1]:-skip (ticket_watch.py failed)}" >> "$LOG"
   fi
+  [ -z "${TICKET_LINES[1]:-}" ] && PROMPT_TEXT+=$'\n\n'"Ticket watcher: its setup check failed. Add a \"Your tickets\" section to the brief with only the line \"Not checked: the setup check failed.\""
   [ -s "$TICKET_OUT" ] && PROMPT_TEXT+=$'\n\n'"$(cat "$TICKET_OUT")"
   rm -f "$TICKET_OUT"
 fi
@@ -1208,6 +1268,7 @@ if [ "$MODE" = "weekly" ] && [ "${REG_WATCH:-off}" = "on" ] && [ -f "$SHAREDIR/r
     not-due) ;;
     *) echo "== $(date) weekly: regulatory watch ${REGWATCH_LINES[1]:-skip (reg_watch.py failed)}" >> "$LOG" ;;
   esac
+  [ -z "${REGWATCH_LINES[1]:-}" ] && PROMPT_TEXT+=$'\n\n'"Regulatory watch: its setup check failed. Add a \"Regulatory watch\" section to the review with only the line \"Not checked: the setup check failed.\""
   [ -s "$REGWATCH_OUT" ] && PROMPT_TEXT+=$'\n\n'"$(cat "$REGWATCH_OUT")"
   rm -f "$REGWATCH_OUT"
 fi
@@ -1249,8 +1310,7 @@ if [ ${#ALLOWED} -eq 0 ] || [ ${#DENIED} -eq 0 ]; then
     step_rec model skipped "$PERM_FAIL"
     echo "== $(date) $MODE run skipped: $PERM_FAIL" >> "$LOG"
     echo "Kit's $MODE run didn't start: $PERM_FAIL, and it never runs without one. Log: ~/Claude/Agents/kit/.install/logs/$TODAY.log" > "$LOGDIR/failure-$MODE.txt"
-    deliver "$LOGDIR/failure-$MODE.txt" nobrief >> "$LOG" 2>&1
-    echo "== sent failure notice" >> "$LOG"
+    send_notice "$LOGDIR/failure-$MODE.txt" failure
     run_alerts
     exit 0
   fi

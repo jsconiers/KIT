@@ -127,16 +127,17 @@ def candidates(db, asked, coll=None, tag=None):
 
 def find(db, asked, ids, closed=None):
     """([{"id", "score", "pairs", "words", "through", ...}], how many were read, whether it stopped before the last). Word and PDF copies of one piece are one answer."""
-    out, seen, read, chars = [], set(), 0, 0
+    out, seen, read, chars, stopped = [], set(), 0, 0, False
     for i in ids:
-        if read >= READ or chars >= CHARS:
-            break
         row = db.execute("SELECT d.id, d.path, d.collection, d.title, d.ext, d.mtime, d.tags, f.body FROM docs d JOIN fts f ON f.rowid = d.id WHERE d.id = ?", (i,)).fetchone()
         if not row or closed and closed(row):
             continue
         piece = kit_libsearch.piece(row[1], row[3])
         if piece in seen:
             continue
+        if read >= READ or chars >= CHARS:                   # only when there's one left to read (1.10.2)
+            stopped = True
+            break
         read += 1
         body = row[7] or ""
         chars += len(body)
@@ -148,7 +149,7 @@ def find(db, asked, ids, closed=None):
         a, b = toks[max(0, got[1] - 6)][1], toks[min(len(toks) - 1, got[2] + 6)][2]
         out.append({"id": row[0], "title": row[3], "collection": row[2], "path": row[1], "score": round(got[0], 3), "pairs": got[3],
                     "words": " ".join(BROKEN.sub(r"\1\2", body[a:b]).split()), "through": round(100 * toks[got[1]][1] / max(1, len(body)))})
-    return sorted(out, key=lambda h: -h["score"]), read, read >= READ or chars >= CHARS
+    return sorted(out, key=lambda h: -h["score"]), read, stopped
 
 
 def cmd(lib, argv):

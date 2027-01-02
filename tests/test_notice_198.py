@@ -157,10 +157,10 @@ was_there = kit_reuse.differs({"state": {"folders": {str(folder_): names_now}}},
 check(was_none.endswith(" is new") and was_there.endswith(" is gone"), "a folder that appeared is new and one that went is gone (an `is` made `is not` said them the other way round)", (was_none, was_there))
 d = kit_reuse.folder(kit)
 for name in ("morning.json", "morning-aaaa.txt", "evening.json", "evening-bbbb.txt", "morningish.json"):
-    put(d / name, "{}")
+    put(d / name, '{"weather": {}}')
 n = kit_reuse.forget(kit, "morning")
 check(n == 1 and sorted(p.name for p in d.iterdir()) == ["evening-bbbb.txt", "evening.json", "morningish.json"], "forgetting one run's kept answers leaves another's alone, and one whose name only starts the same (an `is` made `is not` forgot none, or all)", sorted(p.name for p in d.iterdir()))
-check(kit_reuse.forget(kit) == 1 and not list(d.iterdir()), "and with no run named, all of them go")
+check(kit_reuse.forget(kit) == 2 and not list(d.iterdir()), "and with no run named, all of them go")
 put(d / "morning.json", {"sec": {"at": "06:00", "state": {"files": {"/x/a": None, "/x/b": None}, "folders": {"/x/c": None}}, "words": "w"}})
 t = kit_reuse.table(kit, "morning")
 check(len(t) == 1 and (t[0]["files"], t[0]["folders"], t[0]["words"]) == (2, 1, True), "the table of what's kept counts the files and the folders each rests on (an `or` made `and` counted none)", t)

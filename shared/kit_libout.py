@@ -27,9 +27,10 @@ from kit_args import flag
 from kit_libtext import NeedsApp
 
 DELIVERED = base.STATE / "delivered.log"
-NO_MIRROR = base.STATE / "no-mirror.txt"          # delivered files that came from work material
+NO_MIRROR = conf.NO_MIRROR
 SEND = base.OUTBOX.parent / "send"                 # copies made for "kit send" (cleared after a day)
 MAX_SEND = 30 * 1024 * 1024
+MAKING = "making-lock"                        # in a delivery's own folder: locked while its files are still being put there
 RECORD = ".arrived.json"                       # in a delivery's own folder: which of its files are in their place
 
 
@@ -48,13 +49,6 @@ def mirror_refusal(cfg):
     target = type("Mirror", (), {"kind": "folder", "layout": "shared", "root": str(root)})()
     why = kt.root_verdict(target, kt.load_policy(base.KIT))
     return f"the phone mirror isn't allowed: {why}" if why else None
-
-
-def no_mirror_paths():
-    try:
-        return {ln.strip() for ln in NO_MIRROR.read_text(encoding="utf-8").splitlines() if ln.strip()}
-    except OSError:
-        return set()
 
 
 SAFE_PART = re.compile(r"^(?!\.{1,2}$)[^/\\:\x00]{1,200}$")
@@ -214,7 +208,7 @@ def _flush(cfg, root, done, failed):
     for job in sorted(p for p in base.OUTBOX.iterdir() if p.is_dir()):
         mf = job / "manifest.json"
         if not mf.exists():
-            if time.time() - job.stat().st_mtime > 3600:
+            if time.time() - job.stat().st_mtime > 3600 and not kit_lock.busy(job / MAKING):       # one still being written has it locked (1.10.2)
                 shutil.rmtree(job, ignore_errors=True)       # a delivery that never finished writing, or one that arrived and wasn't cleared
             continue
         arrived, m = [], None
@@ -281,7 +275,7 @@ def mirror_files(cfg, files=None):
     if why:
         base.log(f"mirror: refused; {why}")
         return 0
-    copied, held = 0, no_mirror_paths()
+    copied, places = 0, conf.Places(cfg)
     for src in files:
         src = pathlib.Path(src)
         try:
@@ -291,14 +285,14 @@ def mirror_files(cfg, files=None):
             continue
         except PermissionError:
             raise NeedsApp(str(root))
-        if str(src.resolve()) in held or conf.work_reason(cfg, src):
+        if conf.work_reason(cfg, src, places=places):
             continue                      # work and confidential material stays off the phone
         dest = dest_root / rel
         try:
             if dest.exists():
                 ds = dest.stat()
-                if ds.st_size == st.st_size and ds.st_mtime >= st.st_mtime - 1:
-                    continue
+                if ds.st_size == st.st_size and (abs(ds.st_mtime - st.st_mtime) <= 1 or same(dest, src)):
+                    continue                  # an older one put back is a change too, when its words differ (1.10.2)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src, dest)
             copied += 1
@@ -417,7 +411,12 @@ def cmd_fetch(argv):
         pdest = mirror_root(cfg) / "Sent to phone" / src.name
         try:
             pdest.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, pdest)
+            n, name = 1, pdest
+            while pdest.exists() and not same(pdest, src):    # sent before, and unchanged: it's there. Another of its name keeps it (1.10.2)
+                n += 1
+                pdest = name.with_name(f"{name.stem} ({n}){name.suffix}")
+            if not pdest.exists():
+                shutil.copyfile(src, pdest)
             out["phone"] = phone_name(pdest)
         except PermissionError:
             if not base.IN_APP:
@@ -450,32 +449,33 @@ def cmd_deliver(argv):
     # manifest.json was taken for the delivery's list.
     entries, today = [], kit_day.today().isoformat()
     try:
-        for f in argv:
-            src = base.expand(f)
-            if not src.is_file():
-                raise base.Fail(f"no such file: {f}")
-            stem, ext = os.path.splitext(name or src.name)
-            ext = ext if ext and len(ext) <= 6 else src.suffix
-            if not no_date and not re.match(r"^\d{4}-\d{2}-\d{2}", stem):
-                stem = f"{today} {stem}"
-            stem = check_part(re.sub(r"[/\\:]+", "-", stem).strip())
-            if src.suffix.lower() in (".md", ".markdown") and not as_md:
-                own = f"{len(entries)}.docx"
-                made, why = word.md_to_docx(src.read_text(errors="replace", encoding="utf-8"), stem, job / own)
-                if made:
-                    entries.append({"file": own, "as": f"{stem}.docx"})
+        with kit_lock.held(job / MAKING, what="a delivery"):
+            for f in argv:
+                src = base.expand(f)
+                if not src.is_file():
+                    raise base.Fail(f"no such file: {f}")
+                stem, ext = os.path.splitext(name or src.name)
+                ext = ext if ext and len(ext) <= 6 else src.suffix
+                if not no_date and not re.match(r"^\d{4}-\d{2}-\d{2}", stem):
+                    stem = f"{today} {stem}"
+                stem = check_part(re.sub(r"[/\\:]+", "-", stem).strip())
+                if src.suffix.lower() in (".md", ".markdown") and not as_md:
+                    own = f"{len(entries)}.docx"
+                    made, why = word.md_to_docx(src.read_text(errors="replace", encoding="utf-8"), stem, job / own)
+                    if made:
+                        entries.append({"file": own, "as": f"{stem}.docx"})
+                    else:
+                        print(f"kit-library: no Word file for {src.name} ({why}); delivering the Markdown instead",
+                              file=sys.stderr)
+                        keep_md = True
+                    if keep_md:
+                        own = f"{len(entries)}.md"
+                        shutil.copyfile(src, job / own)
+                        entries.append({"file": own, "as": f"{stem}.md"})
                 else:
-                    print(f"kit-library: no Word file for {src.name} ({why}); delivering the Markdown instead",
-                          file=sys.stderr)
-                    keep_md = True
-                if keep_md:
-                    own = f"{len(entries)}.md"
+                    own = f"{len(entries)}{ext}"
                     shutil.copyfile(src, job / own)
-                    entries.append({"file": own, "as": f"{stem}.md"})
-            else:
-                own = f"{len(entries)}{ext}"
-                shutil.copyfile(src, job / own)
-                entries.append({"file": own, "as": f"{stem}{ext}"})
+                    entries.append({"file": own, "as": f"{stem}{ext}"})
         twice = [n for i, n in enumerate(e["as"].lower() for e in entries) if n in [x["as"].lower() for x in entries[:i]]]
         if replace and twice:
             raise base.Fail(f"two of these would both be {twice[0]}, and --replace keeps one file of a name, so nothing was delivered. Send them one at a time, with --name")

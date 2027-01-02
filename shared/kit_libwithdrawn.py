@@ -2,7 +2,7 @@
 publication, and changes neither.
 
   cmd(lib, argv)             withdrawn PUBLICATION [--list FILE] [--json]
-  gone(db)                   [{"title", "why", "id"}]: the cataloged documents that say they're withdrawn: a tag, the name or folder, or the first lines
+  gone(db)                   [{"title", "why", "id", "copies"}]: the cataloged documents that say they're withdrawn: a tag, the name or folder, or the first lines
   name_of(title)             (the name without its version, date, and state; the version, or "")
   look(rows, old, current)   [{"doc", "where", "text", "how", "sure"}] over the paragraphs of a publication
 
@@ -37,14 +37,16 @@ def name_of(title):
 
 
 def gone(db):
-    out, seen = [], set()
+    out, seen = [], {}
     for i, title, rel, tags, top in db.execute("SELECT d.id, d.title, d.rel, d.tags, substr(f.body, 1, 500) FROM fts f CROSS JOIN docs d ON d.id = f.rowid WHERE fts MATCH ? ORDER BY d.id",
                                                ("withdrawn OR retracted OR rescinded",)):
         tag, folder = SAYS.search(tags), SAYS.search(re.sub(r"_", " ", rel))
         why = f"tagged {tag.group().lower()}" if tag else "its name or folder says so" if folder else "its first lines say so" if TOP.search(top or "") else ""
-        if why and title.lower() not in seen:
-            seen.add(title.lower())
-            out.append({"id": i, "title": title, "why": why, "stem": pathlib.PurePath(rel).stem})
+        if why and title.lower() in seen:
+            seen[title.lower()]["copies"].append(i)          # the same one kept as Word and PDF (1.10.2)
+        elif why:
+            seen[title.lower()] = {"id": i, "title": title, "why": why, "stem": pathlib.PurePath(rel).stem, "copies": [i]}
+            out.append(seen[title.lower()])
     return out
 
 
@@ -125,8 +127,9 @@ def cmd(lib, argv):
         current = set()
     else:
         db = lib.connect(create=False)
-        old = [d for d in gone(db) if pathlib.Path(path).stem != d["stem"]]
-        ids = {d["id"] for d in old}
+        every = gone(db)
+        old = [d for d in every if pathlib.Path(path).stem != d["stem"]]
+        ids = {i for d in every for i in d["copies"]}
         current = {_flat(name_of(t)[0]) for i, t in db.execute("SELECT id, title FROM docs") if i not in ids} if old else set()
     if not old:
         print("No withdrawn document to look for: " + ("the list is empty." if listed else "nothing in the catalog is tagged withdrawn, or says withdrawn, retracted, or rescinded in its name, its folder, or its first lines. Name them with --list FILE."))

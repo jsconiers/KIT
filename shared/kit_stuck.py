@@ -68,7 +68,7 @@ def _fire(name, limit, main, kit):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(f"{name} had run {limit:g} seconds, longer than its usual, at {dt.datetime.now():%Y-%m-%d %H:%M:%S}.\nWaiting on: {kind}\n\nWhere it was (Kit's own code and Python's; no values):\n"
                     + "\n".join("  " + w for w in where) + "\n")
-        for old in sorted(d.glob("*.txt"))[:-20]:
+        for old in sorted(d.glob("*.txt"), key=lambda f: f.stem[-15:])[:-20]:      # by when, not by name (1.10.2): a command early in the alphabet lost its newest
             old.unlink()
         if sys.stderr.isatty() or os.environ.get("CLAUDECODE") or os.environ.get("KIT_STUCK_SAY"):
             print(f"{name} has run {limit:g} seconds, longer than its usual: it's waiting on {kind}. What it was doing is saved in "

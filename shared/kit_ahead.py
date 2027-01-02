@@ -129,6 +129,10 @@ def _night(kit, part):
         return None
     if not isinstance(got, dict) or got.get("day") != today().isoformat() or not isinstance(got.get("rows"), list):
         return None
+    try:
+        dt.datetime.fromisoformat(got.get("at"))             # one whose time doesn't read is no copy (1.10.2)
+    except (TypeError, ValueError):
+        return None
     return got
 
 

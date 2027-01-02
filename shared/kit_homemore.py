@@ -111,7 +111,7 @@ def back_note(x):
 # ------------------------------------------------------------------ around a delivery (o105)
 def _clock(text, what):
     m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", text or "")
-    if not m or int(m.group(1)) > 24 or int(m.group(2)) > 59:
+    if not m or int(m.group(1)) * 60 + int(m.group(2)) > 1440 or int(m.group(2)) > 59:
         raise desk.Fail(f"{what} is a time, like 12:00")
     return int(m.group(1)) * 60 + int(m.group(2))
 

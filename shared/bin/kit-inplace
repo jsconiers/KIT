@@ -687,9 +687,16 @@ def cmd_begin(args):
         same = sha256(acopy) == digest
         notes.append(f"archive copy already there, kept as it is ({'identical' if same else 'differs from the file now'})")
     else:
-        adir.mkdir(exist_ok=True)
         tmp = adir / (acopy.name + ".kit-partial")
-        shutil.copy2(str(f), str(tmp))
+        try:
+            adir.mkdir(exist_ok=True)
+            shutil.copy2(str(f), str(tmp))
+        except OSError as e:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
+            raise Refused(f"{f.name}: no archive copy could be made in {adir} ({e.strerror or e}), so nothing was begun") from e
         if acopy.exists():  # appeared meanwhile: never overwrite it
             os.remove(str(tmp))
             notes.append("archive copy appeared meanwhile, kept as it is")
@@ -797,9 +804,12 @@ def cmd_write(args):
             raise Refused(f"{s.name} has a different Document ID ({show_id(got)}) from {f.name} ({show_id(want)})")
     data = s.read_bytes()
     sd = state_dir()
-    sd.mkdir(parents=True, exist_ok=True)
     backup = sd / (key_for(f) + ".before-write" + f.suffix)
-    shutil.copyfile(str(f), str(backup))
+    try:
+        sd.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(str(f), str(backup))
+    except OSError as e:
+        raise Refused(f"{f.name} wasn't touched: a copy of what it holds now couldn't be kept first in {sd} ({e.strerror or e})") from e
     try:
         fill(f, data)
     except BaseException as e:           # half of it may be there: what it held goes back into the same file (1.9.13)
@@ -865,7 +875,7 @@ def cmd_check(args):
     if not old:
         found = detect_version(f)
         cur_v = found[0] if found else None
-        if cur_v and vkey(cur_v) > vkey(rec["version"]):
+        if cur_v and vkey(cur_v) > vkey(rec["version"]) and not same_version(cur_v, rec["version"]):
             ok.append(f"version bumped {rec['version']} -> {cur_v}")
         elif cur_v:
             warn.append(f"version inside the document is still {cur_v}; bump it")
@@ -977,7 +987,10 @@ def cmd_history_row(args):
     if not author:
         cfg = pathlib.Path(os.path.expanduser(os.environ.get("KIT_DIR", "~/Claude/Agents/kit"))) / \
             ".install/shared/morning/config"
-        m = re.search(r'^OWNER_NAME="?([^"\n]*)"?', cfg.read_text(errors="ignore", encoding="utf-8"), re.M) if cfg.exists() else None
+        try:
+            m = re.search(r'^OWNER_NAME="?([^"\n]*)"?', cfg.read_text(errors="ignore", encoding="utf-8"), re.M) if cfg.exists() else None
+        except OSError:                          # settings that can't be read: the row goes in with no author
+            m = None
         author = m.group(1).strip() if m else ""
     today = kit_day.today()
     values = {"version": version or "", "date": today.strftime(fmt), "author": author, "summary": summary}

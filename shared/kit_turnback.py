@@ -50,20 +50,30 @@ def _verb(what, verbs):
 def put_back(steps):
     from kit_same import stem
     named = lambda s: {stem(w) for w in re.findall(r"[a-z0-9]{2,}", s.lower()) if w not in PLAIN}  # noqa: E731
-    out = {}
-    for n, step in enumerate(steps, 1):
-        for away, back in AWAY:
-            thing = named(_verb(step[0], away))
-            if not thing:
-                continue
-            for m, later in enumerate(steps[n:], n + 1):
-                other = named(_verb(later[0], back))
-                if other and m not in out.values() and (thing <= other or other <= thing):
-                    out[n] = m
+    out = Pairs()
+    for whole in (True, False):                              # the same thing by name first; then one whose name is part of the other's (1.10.2)
+        for n, step in enumerate(steps, 1):
+            for away, back in AWAY if n not in out else ():
+                thing = named(_verb(step[0], away))
+                if not thing:
+                    continue
+                for m, later in enumerate(steps[n:], n + 1):
+                    other = named(_verb(later[0], back))
+                    if other and m not in out.values() and (thing == other if whole else thing <= other or other <= thing):
+                        out[n] = m
+                        if not whole:
+                            out.near.add(n)
+                        break
+                if n in out:
                     break
-            if n in out:
-                break
     return out
+
+
+class Pairs(dict):
+    """{n: m}, and in .near the ones that only look like a pair: one names more than the other."""
+    def __init__(self):
+        super().__init__()
+        self.near = set()
 
 
 def hm(n):
@@ -89,8 +99,12 @@ def cmd_turnback(steps_of, step_lines, argv):
         print(f"\nStep {g['n']}: {g['what']}")
         print(f"  Decide before it, once {'step ' + str(g['n'] - 1) + ' (' + g['before'] + ') is done' if g['before'] else 'nothing has begun'}, about {hm(g['at'])} in.")
         print(f"  Turning back there takes about {hm(g['undo'])}" + (f"; {desk.plural(g['unknown'], 'step')} before it {'has' if g['unknown'] == 1 else 'have'} no rollback time, so as long as it took" if g["unknown"] else "") + ".")
-    back = {n: m for n, m in put_back(steps).items() if steps[n - 1][2] is None and not steps[n - 1][3]}
+    pairs = put_back(steps)
+    back = {n: m for n, m in sorted(pairs.items()) if steps[n - 1][2] is None and not steps[n - 1][3]}
     for n, m in back.items():
+        if n in pairs.near:
+            print(f"\nStep {n} ({steps[n - 1][0]}) looks like it's put back by step {m} ({steps[m - 1][0]}): is that the same thing?")
+            continue
         print(f"\nStep {n} ({steps[n - 1][0]}) is put back by step {m} ({steps[m - 1][0]}). Turn back before step {m}, and that one is still to do.")
     blank = [n for n, s in enumerate(steps, 1) if s[2] is None and not s[3] and n not in back and n not in back.values()]
     if blank:

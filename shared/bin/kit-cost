@@ -505,6 +505,8 @@ def cmd_tasks(args):
         start, end, label = t - dt.timedelta(days=args.days - 1), t, f"the last {args.days} days"
     else:
         month = args.month or t.strftime("%Y-%m")
+        if not re.fullmatch(r"\d{4}-(0?[1-9]|1[0-2])", month):
+            sys.exit(f"kit-cost: --month is like {t:%Y-%m}, not {month!r}")
         y, mo = map(int, month.split("-"))
         start = dt.date(y, mo, 1)
         if start > t:
@@ -533,16 +535,18 @@ def cmd_tasks(args):
                 own_none["cost"] += price
                 own_none["tokens"] += tokens
             continue
-        share = price / len(found)
-        for project, doc, ver in found:
-            key = (project, doc)
+        wrote = {}
+        for project, doc, ver in found:            # a document once for each session, however many versions it wrote (1.10.2)
+            wrote.setdefault((project, doc), set()).update({ver} if ver else ())
+        share = price / len(wrote)
+        for key, vers in wrote.items():
+            project, doc = key
             d = docs.setdefault(key, {"project": project, "document": doc, "cost": 0.0, "sessions": set(),
                                       "versions": set(), "runs": 0})
             d["cost"] += share
             d["sessions"].add(sid)
             d["runs"] += 1 if s["sdk"] else 0
-            if ver:
-                d["versions"].add(ver)
+            d["versions"] |= vers
             if project:
                 projects[project] = projects.get(project, 0.0) + share
     runs = {}

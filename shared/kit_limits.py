@@ -119,12 +119,18 @@ def _clock(text):
 
 
 def parse_reset(text, ref=None):
-    """The reset time a limit message gives, as an aware UTC datetime, or None.
+    """The reset time a limit message gives, as an aware UTC datetime, or None, one with a date there isn't (Feb 30) included.
 
     Understands: "regain access on 2026-11-01 at 00:00 UTC", ISO stamps ("resets at 2026-11-01T00:00:00Z"),
     "resets on Nov 1 at 3pm (America/New_York)", a bare time ("limit will reset at 5pm", the next one after
     ref), and Claude Code's "usage limit reached|1730419200" epoch form."""
-    ref = ref or now()
+    try:
+        return _reset_in(text, ref or now())
+    except (ValueError, OverflowError):
+        return None
+
+
+def _reset_in(text, ref):
     m = re.search(r"limit reached\|(\d{9,11})", text, re.I)
     if m:
         return dt.datetime.fromtimestamp(int(m.group(1)), UTC)
@@ -208,6 +214,8 @@ def _log(msg, kit=None):
 
 def record(reason, reset, source, kit=None):
     st = load(kit) or {}
+    if st and (reset_of(st) or now()) <= now():              # one from a limit that's over isn't this one's, and would clear it at once (1.10.2)
+        st["reset"] = None
     t = now().isoformat(timespec="seconds")
     new = not st
     st.update({"reason": reason, "first_seen": st.get("first_seen") or t, "last_seen": t,

@@ -123,6 +123,14 @@ def recover(kit):
     return d["step"]
 
 
+def _still(p, text):
+    """Whether P is as it was written. One that's gone or can't be read has changed (1.10.2)."""
+    try:
+        return p.read_text(encoding="utf-8") == text
+    except (OSError, ValueError):
+        return False
+
+
 def _one(kit, step, way, record):
     """RECORD() writes down that it's done; if that fails, everything goes back."""
     kit, fn, plan = pathlib.Path(kit), getattr(step, way), []
@@ -162,7 +170,7 @@ def _one(kit, step, way, record):
             raise Fail(f"step {step.number} stopped ({type(e).__name__}: {e}), and putting it back stopped too: {f}") from e
         raise
     if moved is not None:                                       # its change is kept; the ones already written go back, unless they've changed too
-        kept = [p for p, _old, new in wrote if p.read_text(encoding="utf-8") != new]
+        kept = [p for p, _old, new in wrote if not _still(p, new)]
         for p, old, new in wrote:
             if p not in kept:
                 kit_save.text(p, old)

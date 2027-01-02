@@ -1,6 +1,8 @@
-"""kit_xlsx: write a small .xlsx workbook with the standard library only (no openpyxl, no Excel needed).
+"""kit_xlsx: write a small .xlsx workbook, and read one's rows, with the standard library only (no openpyxl, no Excel needed).
 
   kit_xlsx.write(path, [Sheet("Matrix", header, rows, widths=[...], flag_col=6), ...], title="...")
+  kit_xlsx.read(path, usual) [(sheet name, [(row number, [each cell's words])])] (1.10.2). A date is given as 04-Jan-2027: a workbook keeps it as a
+                          count of days, and only the cell's format says it's a date. A formula nobody has worked out yet reads NOT_WORKED_OUT
 
 Each sheet gets a bold, shaded header row that stays put when you scroll (a frozen pane), a filter on every
 column, wrapped text, and the column widths given (in characters; otherwise worked out from the text). A row
@@ -16,6 +18,8 @@ from xml.sax.saxutils import escape
 
 BAD_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f￾￿]")
 MAX_CELL = 32000                     # Excel's limit is 32,767 characters per cell
+NOT_WORKED_OUT = "(a formula with no answer saved)"
+DATE_FORMATS = {14, 15, 16, 17, 22, *range(27, 37), *range(50, 59)}      # Excel's own, by number; the ones from 18 to 21 and 45 to 47 are times alone
 
 
 class Sheet:
@@ -176,3 +180,101 @@ def write(path, sheets, title="", author="Kit"):
         os.chmod(tmp, 0o600)
     os.replace(tmp, path)
     return path
+
+
+# ---------------------------------------------------------------- reading one (1.10.2)
+def _date_styles(raw):
+    """The cell styles that show a date: {style number}."""
+    import xml.etree.ElementTree as ET
+    root, own, out = ET.fromstring(raw), {}, set()
+    for el in root.iter():
+        if el.tag.endswith("}numFmt"):
+            code = re.sub(r'"[^"]*"|\\.|[_*].|\[[^\]]*\]', "", (el.get("formatCode") or "").split(";")[0]).lower()
+            own[el.get("numFmtId")] = bool(re.search(r"[dy]", code)) and "general" not in code
+    xfs = next((el for el in root.iter() if el.tag.endswith("}cellXfs")), None)
+    for i, xf in enumerate(xfs if xfs is not None else []):
+        n = xf.get("numFmtId") or "0"
+        if own.get(n, n.isdigit() and int(n) in DATE_FORMATS):
+            out.add(i)
+    return out
+
+
+def _day(v, from_1904):
+    """A count of days as 04-Jan-2027, or None when it isn't one. Excel's first calendar counts a 29-Feb-1900 that never was."""
+    try:
+        n = int(float(v))
+        if n < 1 and not from_1904:
+            return None
+        d = (dt.date(1904, 1, 1) if from_1904 else dt.date(1899, 12, 30 if n > 60 else 31)) + dt.timedelta(days=n)
+    except (ValueError, OverflowError):
+        return None
+    return _said(d)
+
+
+def _said(d):
+    return f"{d.day:02d}-{'JanFebMarAprMayJunJulAugSepOctNovDec'[d.month * 3 - 3:d.month * 3]}-{d.year}"
+
+
+def _col(ref):
+    n = 0
+    for c in re.match(r"[A-Z]*", ref or "").group():
+        n = n * 26 + ord(c) - 64
+    return n - 1 if n else None
+
+
+def read(path, usual=bytes):
+    """Every sheet's rows that hold anything, in the workbook's order, hidden sheets too. A file that isn't a whole workbook raises what
+    zipfile and ElementTree raise; kit_doctext.blocks says it in words. USUAL is its reading of a "Strict Open XML" part, given here so that neither needs the other."""
+    import posixpath
+    import xml.etree.ElementTree as ET
+    out = []
+    with zipfile.ZipFile(path) as z:
+        names = set(z.namelist())
+
+        def part(name):
+            return ET.fromstring(usual(z.read(name)))
+
+        def words(el):                                       # not the reading aid Japanese names carry, which is beside the name
+            aside = {t for ph in el.iter() if ph.tag.endswith("}rPh") for t in ph.iter()}
+            return "".join(t.text or "" for t in el.iter() if t.tag.endswith("}t") and t not in aside)
+        shared = [words(si) for si in part("xl/sharedStrings.xml") if si.tag.endswith("}si")] if "xl/sharedStrings.xml" in names else []
+        dated = _date_styles(usual(z.read("xl/styles.xml"))) if "xl/styles.xml" in names else set()
+        book = part("xl/workbook.xml")
+        pr = next((el for el in book.iter() if el.tag.endswith("}workbookPr")), None)
+        from_1904 = pr is not None and pr.get("date1904") in ("1", "true")
+        where = {r.get("Id"): r.get("Target") or "" for r in part("xl/_rels/workbook.xml.rels")}
+        for sh in (el for el in book.iter() if el.tag.endswith("}sheet")):
+            target = where.get(next((v for k, v in sh.attrib.items() if k.endswith("}id")), None), "")
+            name = target.lstrip("/") if target.startswith("/") else posixpath.normpath("xl/" + target)
+            if name not in names or "worksheets/" not in name:       # a chart kept as a sheet has no rows
+                continue
+            rows, at = [], 0
+            for row in (el for el in part(name).iter() if el.tag.endswith("}row")):
+                at = int(row.get("r")) if (row.get("r") or "").isdigit() else at + 1
+                cells = {}
+                for c in (el for el in row if el.tag.endswith("}c")):
+                    i = _col(c.get("r"))
+                    i = max(cells, default=-1) + 1 if i is None else i
+                    kind, v = c.get("t"), next((x.text or "" for x in c if x.tag.endswith("}v")), "")
+                    if kind == "s":
+                        text = shared[int(v)] if v.isdigit() and int(v) < len(shared) else ""
+                    elif kind == "inlineStr":
+                        text = words(c)
+                    elif kind == "b":
+                        text = "TRUE" if v == "1" else "FALSE"
+                    elif kind == "d":
+                        try:
+                            text = _said(dt.date.fromisoformat(v[:10]))
+                        except ValueError:
+                            text = v
+                    else:
+                        style = c.get("s") or "0"
+                        text = kind is None and style.isdigit() and int(style) in dated and _day(v, from_1904) or re.sub(r"(?<=\d)\.0+$", "", v)
+                    if not v and not text and any(x.tag.endswith("}f") for x in c):
+                        text = NOT_WORKED_OUT
+                    if text.strip():
+                        cells[i] = " ".join(text.split())
+                if cells:
+                    rows.append((at, [cells.get(i, "") for i in range(max(cells) + 1)]))
+            out.append((sh.get("name") or name, rows))
+    return out

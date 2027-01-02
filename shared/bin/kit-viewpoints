@@ -797,11 +797,14 @@ def drawio_spec(res, v):
         for i, a in enumerate(actors):
             nodes.append(_box(f"a{i}", a["name"], "plain", 0.3, top + i * 1.0, 1.9, 0.6, sub="actor" + tag(a)))
             edges.append({"from": f"a{i}", "to": "sys", "kind": "existing", "label": ""})
-        conn = {}
-        for x in d["connections"]:
-            for e in ext:
-                if norm(e["name"]) in (norm(x["source"]), norm(x["target"])):
-                    conn.setdefault(norm(e["name"]), x["protocol"] if x["protocol"] != NOT_STATED else "")
+        conn, index = {}, {norm(e["name"]): norm(e["name"]) for e in ext}
+        for loose in (False, True):            # a name as it stands first, then "Ledger" for "Ledger system" (1.10.2)
+            for x in d["connections"]:
+                for end in (x["source"], x["target"]):
+                    k = norm(end)
+                    k = index.get(k) if not loose else _match(end, index) if k != norm(d["system"]["name"]) else None
+                    if k:
+                        conn.setdefault(k, x["protocol"] if x["protocol"] != NOT_STATED else "")
         for i, e in enumerate(ext):
             nodes.append(_box(f"x{i}", e["name"], "external", 6.8, top + i * 1.0, 1.9, 0.6,
                               sub="external system" + tag(e)))
@@ -1012,9 +1015,13 @@ def main(argv):
         cmd = [sys.executable, str(drawio), str(f["spec"]), "-o", str(f["drawio"])]
         if a.styles:
             cmd += ["--styles", str(ka.expand(a.styles))]
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-        if r.returncode != 0:
-            print(f"kit-viewpoints: kit-drawio couldn't build {f['drawio'].name}: {r.stderr.strip()}",
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+            why = r.stderr.strip() if r.returncode else ""
+        except subprocess.TimeoutExpired:
+            r, why = None, "it took over two minutes"
+        if r is None or r.returncode != 0:
+            print(f"kit-viewpoints: kit-drawio couldn't build {f['drawio'].name}: {why}",
                   file=sys.stderr)
             status = 1
         else:

@@ -104,6 +104,9 @@ def table_text(text):
     return "\n".join(" | ".join(c.strip() for c in r) for r in rows) + "\n"
 
 
+MOST = 400                       # documents read from one folder
+
+
 def under(folder, kinds):
     """The documents in FOLDER. A folder above Kit's own closed ones (your home folder, say) used to bring care notes and feedback in
     as sources (1.9.12): they're left out, unless FOLDER is one of them or in one."""
@@ -114,6 +117,13 @@ def under(folder, kinds):
         dirs[:] = sorted(d for d in dirs if kit_closed._fold(os.path.realpath(os.path.join(base, d))) not in doors)
         out += [pathlib.Path(base) / f for f in files if pathlib.Path(f).suffix.lower() in kinds and not f.startswith((".", "~$"))]
     return sorted(out)
+
+
+def _changed(p):
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return 0
 
 
 def cmd(argv):
@@ -130,11 +140,15 @@ def cmd(argv):
     if not doc.is_file():
         raise desk.Fail(f"no file {argv[0]}")
     kinds = (".md", ".txt", ".csv", ".docx", ".xlsx", ".pptx", ".pdf")
-    files = []
+    files, left = [], 0
     for p in [pathlib.Path(x).expanduser().resolve() for x in places] or [doc.parent]:
         if not p.exists():
             raise desk.Fail(f"nothing at {p}")
-        files += [p] if p.is_file() else under(p, kinds)[:400]
+        found = [p] if p.is_file() else under(p, kinds)
+        if len(found) > MOST:                                 # the newest ones, and it says so (1.10.2)
+            left += len(found) - MOST
+            found = sorted(sorted(found, key=_changed, reverse=True)[:MOST])
+        files += found
 
     def read(p):
         try:
@@ -159,5 +173,7 @@ def cmd(argv):
     if every:
         for r in n["same"]:
             print(f"  line {r['line']}: {r['said']}, {r['source'][0]} line {r['source'][2]} ({kd.fmt(r['source'][1])})")
+    if left:
+        print(f"{desk.plural(left, 'older document')} {'was' if left == 1 else 'were'} not read: a folder's newest {MOST} are. Name a smaller folder, or the file, with --in.")
     print("It matches words and figures, so read a line before you change it.")
     return 1 if n["newer"] or n["none"] else 0

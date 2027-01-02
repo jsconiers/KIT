@@ -6,9 +6,12 @@ import functools
 import json
 import os
 import pathlib
+import unicodedata
 
 import kit_closed
 import kit_libbase as base
+
+NO_MIRROR = base.STATE / "no-mirror.txt"          # delivered files that came from work material
 
 DEFAULT_KINDS = {"letters": "Letters", "preaching": "Sermon Prep", "content": "Content", "receipts": "Receipts",
                  "reports": "Reports", "research": "Research", "other": "Other"}
@@ -117,7 +120,7 @@ class Places:
         self.folders = {}
         self.pairs = [(pathlib.Path(folder).resolve(), c) for folder, c in folder_pairs(cfg)]
         self.output = output_root(cfg).resolve()
-        self.closed = None
+        self.closed = self.held = None
 
     def real(self, path):
         folder, name = os.path.split(path)
@@ -133,6 +136,20 @@ class Places:
         self.closed = self.closed or kit_closed.finder("text", base.KIT)
         at = os.path.expanduser(path)
         return self.closed(os.path.realpath(at) if os.name == "nt" else self.real(at))
+
+
+def _plain(path):
+    return unicodedata.normalize("NFC", path).casefold()     # one file however its name is spelled
+
+
+def no_mirror_paths():
+    """The delivered files that came from work material, by where they are. A list that can't be read stops what asks: it isn't an empty one (1.10.2)."""
+    try:
+        return {_plain(ln.strip()) for ln in NO_MIRROR.read_text(encoding="utf-8").splitlines() if ln.strip()}
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError) as e:
+        raise base.Fail(f"{base.tilde(NO_MIRROR)}, the list of documents kept off the phone, can't be read ({type(e).__name__}), so nothing goes")
 
 
 def _within(at, root):
@@ -159,6 +176,10 @@ def work_reason(cfg, path, coll_name=None, tags=(), places=None):
     """Why a document (or a file in Kit Output) is work or confidential, or None."""
     places = places or Places(cfg)
     at = places.real(path)
+    if places.held is None:
+        places.held = no_mirror_paths()
+    if _plain(at) in places.held:                           # the phone copy alone asked this: a fetch sent it, and a texted show read it (1.10.2)
+        return "it was made from work material"
     names = {coll_name} if coll_name else set()
     names |= {c["name"] for folder, c in places.pairs if _within(at, folder) is not None}
     for c in cfg["collections"]:

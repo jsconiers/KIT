@@ -116,7 +116,7 @@ def window(a):
             nxt = (start.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
             end = nxt - dt.timedelta(days=1)
         return start, end, start.strftime("%B %Y")
-    start = t - dt.timedelta(days=a.days)
+    start = t - dt.timedelta(days=max(0, a.days - 1))          # today is one of them
     return start, t, f"the last {a.days} days"
 
 

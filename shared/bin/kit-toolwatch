@@ -299,6 +299,8 @@ def scan(names=(), quiet=False, as_json=False):
         k: v for k, v in kit_extras.listing(KIT).items() if not names or k[1:] in names}      # 1.9.0
     asked, names = bool(names), [n for n in names if "@" + n not in extras]
     unknown = [n for n in names if n not in found]
+    if set(unknown) & {"skills", "hooks"} and setting("TOOLWATCH_EXTRAS", "on") == "off":
+        raise Fail("skills and hooks aren't watched: TOOLWATCH_EXTRAS is off in Kit's settings")
     if unknown:
         raise Fail(f"no server called {', '.join(unknown)} in Claude Code's settings")
     todo = {n: v for n, v in found.items() if n not in skip and (n in names or not asked)}

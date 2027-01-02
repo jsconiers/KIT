@@ -2,7 +2,8 @@
 ~/Library/LaunchAgents; on Windows, scheduled tasks, which this only reads.
 
   jobs()            [{"id", "name", "times": [{"at": "07:45", "days": [1..7]}], "every": minutes or 0, "path", "editable"}]
-                    Monday is 1; days covers the week when it runs daily
+                    Monday is 1; days covers the week when it runs daily. A job whose file can't be read is there with no times and
+                    "unread": why; Stop when the computer doesn't say what it has scheduled, which isn't an empty schedule (1.10.2)
   clashes(jobs)     [(day, "HH:MM", [ids])]: two or more that start within 5 minutes of each other
   change(job, old, new)         the file's new text with every OLD time NEW, checked by reading it back; raises ValueError
   save(job, old, new, state)    writes it (a copy of the old file kept in STATE), then has launchd load it again
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import time
 
+import kit_call
 import kit_save
 
 NAMES = {"morning": "Morning brief", "open": "Second morning brief", "eod": "End of the day", "weekly": "Weekly review", "worklist": "Afternoon list",
@@ -27,6 +29,10 @@ NAMES = {"morning": "Morning brief", "open": "Second morning brief", "eod": "End
          "textback": "Texts to Kit", "library": "Library index", "offsite": "Off-site backup", "catchup": "Catch up on missed runs",
          "guard": "Guard check", "journal": "Journal"}
 WEEK = [1, 2, 3, 4, 5, 6, 7]
+
+
+class Stop(Exception):
+    """The schedule couldn't be read, and why."""
 
 
 def folder():
@@ -60,7 +66,9 @@ def jobs():
             data = plistlib.loads(p.read_bytes())
             label = str(data.get("Label") or p.stem)
             times, every = _times(data), int(data.get("StartInterval") or 0) // 60
-        except (OSError, ValueError, TypeError, KeyError, plistlib.InvalidFileException):
+        except Exception as x:  # noqa: BLE001 - a damaged plist can raise nearly anything (expat's own error among them)
+            out.append({"id": p.stem, "name": _name(p.stem), "times": [], "every": 0, "path": str(p), "editable": False,
+                        "unread": f"{p.name} can't be read ({type(x).__name__})"})
             continue
         cal = data.get("StartCalendarInterval")
         whole = all("Hour" in c and "Minute" in c for c in (cal if isinstance(cal, list) else [cal] if isinstance(cal, dict) else []))
@@ -71,10 +79,10 @@ def jobs():
 
 def _windows():
     try:
-        r = subprocess.run(["schtasks", "/query", "/fo", "csv", "/v"], capture_output=True, text=True, timeout=60, errors="replace")
-        rows = list(csv.DictReader(io.StringIO(r.stdout)))
-    except (OSError, subprocess.SubprocessError, csv.Error):
-        return []
+        ran = kit_call.ran(["schtasks", "/query", "/fo", "csv", "/v"], 60, "the Task Scheduler")
+        rows = list(csv.DictReader(io.StringIO(ran.out)))
+    except (kit_call.Failed, csv.Error) as x:
+        raise Stop(f"the schedule couldn't be read: {x}") from None
     got = {}
     names = {"MON": 1, "TUE": 2, "WED": 3, "THU": 4, "FRI": 5, "SAT": 6, "SUN": 7}
     for r in rows:
@@ -88,6 +96,9 @@ def _windows():
         t = {"at": f"{h:02d}:{m.group(2)}", "days": days}
         if t not in j["times"]:
             j["times"].append(t)
+    if ran.code and not got:                          # it can end badly over one damaged task and still list the rest
+        said = ((ran.err or ran.out).strip().splitlines() or [f"it ended with status {ran.code}"])[-1][:200]
+        raise Stop(f"the schedule couldn't be read: the Task Scheduler said: {said}")
     return sorted(got.values(), key=lambda j: (j["times"][0]["at"], j["name"]))
 
 
@@ -155,6 +166,8 @@ def save(job, old, new, state):
     state = pathlib.Path(state)
     state.mkdir(parents=True, exist_ok=True)
     kept = state / f"{p.name}.{time.strftime('%Y%m%d-%H%M%S')}"
+    while kept.exists():                              # two changes in one second: each keeps its own copy (1.10.2)
+        kept = kept.with_name(kept.name + "b")
     before = p.read_bytes()
     kept.write_bytes(before)                          # in place: a copy of the job's file as it was, under a name with the time in it
     tmp = p.with_name(f".{p.name}.{os.getpid()}.tmp")
@@ -164,13 +177,17 @@ def save(job, old, new, state):
     ctl = os.environ.get("KIT_LAUNCHCTL", "/bin/launchctl")
     try:
         who = f"gui/{os.getuid()}"
-        subprocess.run([ctl, "bootout", f"{who}/{job['id']}"], capture_output=True, timeout=30)
+        out = subprocess.run([ctl, "bootout", f"{who}/{job['id']}"], capture_output=True, text=True, timeout=30)
+        held = out.returncode not in (0, 3, 113)      # 3 and 113: it wasn't loaded, which is fine. Any other and the old one is still going (1.10.2)
         for wait in (0, 1, 3):                    # launchd can take a moment to let the old one go
             time.sleep(wait)
             r = subprocess.run([ctl, "bootstrap", who, str(p)], capture_output=True, text=True, timeout=30)
             if r.returncode == 0:
                 return kept.name
         kit_save.data(p, before)                      # the old file back, in one step (1.9.9)
+        if held:
+            raise ValueError(f"launchd didn't let go of {job['name']} as it was (launchctl bootout ended {out.returncode}"
+                             f"{': ' + out.stderr.strip()[:120] if (out.stderr or '').strip() else ''}), so it keeps its old time and the old file is back")
         back = subprocess.run([ctl, "bootstrap", who, str(p)], capture_output=True, timeout=30)
         raise ValueError(f"launchd didn't take the new time, so the old one is back ({(r.stderr or '').strip()[:120]})" if back.returncode == 0 else
                          f"launchd took neither the new time nor the old one, so {job['name']} isn't loaded. The old file is back: log out and in, or run launchctl bootstrap {who} {p}")

@@ -22,6 +22,12 @@ with a friendly reminder drafted when it's time.
                 | came N [--got 86] | drop N]
                                           the refund that never came (1.9.7): canceled services and claims, with the date promised
                                           and the statement to look in; a return sent three weeks ago with no refund shows here too
+  kit-lent claims [--all] | claims add "WHAT" --from WHO --line "HOTEL=412.50" [--line ...] [--on DATE]
+                | claims paid AMOUNT --to 1.1=300 [--to 2 ...] [--on DATE] [--note TEXT] | claims refused 1.2 "WHY"
+                | claims unpaid N | claims drop N
+                                          a partial reimbursement, reconciled (1.10.2): claimed, paid, and still owed, line by
+                                          line, across payments that cover several claims. What a payment was for is yours to
+                                          say, and what isn't placed is said. Kept in money/
   kit-lent brief                          one line for the brief when something you borrowed is due back within three days, or
                                           something of yours is a week late
   kit-lent move [--yes]                   a list from before 1.9.8 still keeps what you're owed beside the names. The amounts
@@ -96,6 +102,11 @@ def cmd_move(argv):
     n = kit_amounts.settle(desk.kit(), "lent.json", DATA, lambda: save(load(True)))
     print("Done. " + kit_amounts.said(0, n, once=False) + " The list as it was is kept with them, as money/lent.json.before-move.")
     return 0
+
+
+def cmd_claims(argv):
+    import kit_repaid                                     # 1.10.2
+    return kit_repaid.cmd(argv)
 
 
 def day(s):
@@ -308,4 +319,4 @@ if __name__ == "__main__":
             if type(e).__name__ != "Fail":
                 raise
     sys.exit(desk.run(PROG, __doc__, {"out": lambda a: record("out", a), "in": lambda a: record("in", a), "back": cmd_back, "remind": cmd_remind,
-                                      "brief": cmd_brief, "list": cmd_list, "returns": cmd_returns, "owed": cmd_owed, "terms": cmd_terms, "move": cmd_move}, cmd_list, sys.argv[1:]))
+                                      "brief": cmd_brief, "list": cmd_list, "returns": cmd_returns, "owed": cmd_owed, "claims": cmd_claims, "terms": cmd_terms, "move": cmd_move}, cmd_list, sys.argv[1:]))

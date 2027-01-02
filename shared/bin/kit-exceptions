@@ -104,11 +104,17 @@ def cmd_list(args):
     return 0
 
 
+def records(path, cant):
+    """The register's exceptions. A register whose table can't be read stops the command: it isn't one with none (1.10.0, 1.10.2)."""
+    _, found, recs = kc.load_exceptions(path)
+    if path.exists() and found is None:
+        die(f"{path} has no table with ID and Expiry columns, so {cant}")
+    return recs
+
+
 def cmd_due(args):
     path = register(args)
-    _, found, recs = kc.load_exceptions(path)
-    if path.exists() and found is None:       # not "nothing due" (1.10.0)
-        die(f"{path} has no table with ID and Expiry columns, so what's due can't be told")
+    recs = records(path, "what's due can't be told")
     days = args.days if args.days is not None else warn_days(None)
     on = kc.today()
     due = kc.exception_due(recs, on, days)
@@ -150,6 +156,9 @@ def exit_file(path, ident):
     return exit_dir(path) / f"{ident}.md"
 
 
+EARLIER = "(earlier evidence, from before it was reopened) "
+
+
 def load_exit(path, ident):
     """[{text, met, evidence, date}] from the exception's checklist; [] when there's none."""
     text = kc.read(exit_file(path, ident))
@@ -161,7 +170,11 @@ def load_exit(path, ident):
             continue
         m = re.match(r"^\s+[-*]\s*(Evidence|Met):\s*(.*?)\s*$", line, re.I)
         if m and out:
-            out[-1]["evidence" if m.group(1).lower() == "evidence" else "date"] = m.group(2)
+            what = m.group(2)
+            if m.group(1).lower() == "evidence":
+                out[-1]["evidence"] = what[len(EARLIER):] if what.startswith(EARLIER) else what
+            else:
+                out[-1]["date"] = what
     return out
 
 
@@ -172,7 +185,7 @@ def save_exit(path, rec, conds):
              f"{rec['id']} --met N --evidence ...).", ""]
     for c in conds:
         lines.append(f"- [{'x' if c['met'] else ' '}] {c['text']}")
-        lines.append(f"  - Evidence: {c['evidence']}".rstrip())
+        lines.append(f"  - Evidence: {EARLIER if c['evidence'] and not c['met'] else ''}{c['evidence']}".rstrip())      # kept, and said to be old (1.10.2)
         if c["met"] and c["date"]:
             lines.append(f"  - Met: {c['date']}")
     kc.write(exit_file(path, rec["id"]), "\n".join(lines) + "\n")
@@ -193,7 +206,7 @@ def exit_summary(conds):
 
 def cmd_exit(args):
     path = register(args)
-    _, _, recs = kc.load_exceptions(path)
+    recs = records(path, "its exceptions and their exit conditions can't be told")
     if not args.ident:
         rows = []
         for r in recs:
@@ -266,7 +279,7 @@ def cmd_exit(args):
 
 def cmd_propose_close(args):
     path = register(args)
-    _, _, recs = kc.load_exceptions(path)
+    recs = records(path, "no closing can be proposed from it")
     if not args.ident:
         die("propose-close needs the exception's ID")
     r = find_exception(recs, args.ident)

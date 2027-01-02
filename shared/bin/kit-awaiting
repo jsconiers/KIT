@@ -5,6 +5,12 @@
   kit-awaiting agenda [NAME] [--json]     what's waiting on each person (1.9.7): a short agenda for each, the longest wait first,
                                           from every open item in QUEUE.md that says "waiting on NAME" (or blocked by, or needs a
                                           decision from). With NAME, that person's alone
+  kit-awaiting choices ask "QUESTION" --option "WORDS" --option "WORDS"... --to "Ana; Ben" [--by DAY]
+  kit-awaiting choices ask "QUESTION" --from "LOOSE WORDS" --to "Ana; Ben" [--by DAY]
+  kit-awaiting choices tally N FILE|- | choices said N "ANA" A|none | choices [show N] | choices drop N
+                                          named choices to reply to (1.10.2): loose options given letters, in a message for you to
+                                          send; then the count from the replies. No reply is never a yes, and a reply that isn't
+                                          clear is shown as that. Kept in threads/choices.json, for you alone
 
 --sent takes `kitmail sent-dump` or `kitmail sent-read` output (headers, a dashed line, the body;
 several messages separated by '=== message' lines). --inbox takes `kitmail inbox` lines or `kitmail
@@ -126,6 +132,10 @@ def main(argv):
         import kit_day_more
         import kit_desk
         return kit_desk.call("kit-awaiting", kit_day_more.cmd_agenda, argv[1:])
+    if argv[:1] == ["choices"]:               # 1.10.2: named choices to reply to
+        import kit_choices
+        import kit_desk
+        return kit_desk.call("kit-awaiting", kit_choices.cmd_choices, argv[1:])
     ap = argparse.ArgumentParser(prog="kit-awaiting", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--sent", required=True)
     ap.add_argument("--inbox", required=True)

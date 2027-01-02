@@ -88,13 +88,16 @@ def _in(raw, words, name="", deep=0):
     return ""
 
 
+UNREAD = "its history can't be read"
+
+
 def _history(root, words):
     """The name in any version Kit's git history can reach, its messages included."""
     try:
         r = subprocess.run(["git", "-C", str(root), "log", "--all", "-m", "-p", "--text", "--format=%B"], capture_output=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired):
-        return "its history can't be read"
-    return _in(r.stdout, words) if r.returncode == 0 else ""
+        return UNREAD
+    return _in(r.stdout, words) if r.returncode == 0 else UNREAD      # a history with no commits yet reads, as nothing (1.10.2)
 
 
 def search(root, words, skip=()):
@@ -148,7 +151,11 @@ def _who(root, found, k):
         have = []
         for key, name in NAMES.items():
             words = name.lower().split()
-            if any(w in rel.lower() for w in words) or (_history(p.parent, words) if p.is_dir() else _in(p.read_bytes(), words)):
+            try:
+                inside = how != UNREAD and (_history(p.parent, words) if p.is_dir() else _in(p.read_bytes(), words))
+            except OSError:                               # listed all the same, as one that couldn't be read (1.10.2)
+                inside = ""
+            if any(w in rel.lower() for w in words) or inside:
                 have.append(key)
         out[place(rel)] = [how, have]
     return out

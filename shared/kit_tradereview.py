@@ -56,6 +56,17 @@ def _span(argv, days=90):
     return (desk.day_of(frm, past=True) if frm else b - dt.timedelta(days=days)), b
 
 
+def span_days(argv, days=90):
+    """_span, with --days N counted back from --to or from today. With --from or --month it has two beginnings, so it's asked about (1.10.2):
+    --days won, and nothing said so."""
+    two = next((x for x in ("--from", "--month") if x in argv), "")
+    a, b = _span(argv, days)
+    n = desk.opt(argv, "--days")
+    if n and two:
+        raise desk.Fail(f"--days and {two} both say where to begin: give one of them")
+    return (b - dt.timedelta(days=int(desk.number(n, "--days", 5, 730, True))) if n else a), b
+
+
 # ------------------------------------------------------------------ the trade you didn't take (o27)
 def cmd_passed(ti, argv):
     why, then = desk.opt(argv, "--why", ""), desk.opt(argv, "--then")
@@ -122,13 +133,13 @@ def cmd_passed(ti, argv):
 
 # ------------------------------------------------------------------ does your size follow your rules? (n41)
 def _sized(ti, a, b):
-    """Each day's trades that carry a size, in order, with what came before each: [(day, trade, before)], before in first/win/loss."""
+    """Each day's trades that carry a size, in order, with what came before each: [(day, trade, before)], before in first/win/loss/even."""
     out, bare = [], 0
     for day in ti.read_days(a, b):
         prev = None
         for t in day["trades"]:
             if t.get("qty"):
-                out.append((day["date"], t, "first" if prev is None else "win" if prev["pnl"] > 0 else "loss"))
+                out.append((day["date"], t, "first" if prev is None else "win" if prev["pnl"] > 0 else "loss" if prev["pnl"] < 0 else "even"))
             else:
                 bare += 1
             prev = t
@@ -152,7 +163,7 @@ def cmd_size(ti, argv):
         return 0
     print(f"The size you set: {size}. The last {days} days: {desk.plural(len(rows), 'trade')} with a size in the journal" + (f" ({bare} without)" if bare else "") + ".")
     groups = (("the first trade of the day", [x for x in rows if x[2] == "first"]), ("after a win", [x for x in rows if x[2] == "win"]),
-              ("after a loss", [x for x in rows if x[2] == "loss"]), (f"after {_clock(LATE)}", [x for x in rows if (x[1]["open"] if x[1].get("open") is not None else x[1]["close"]) >= LATE]))
+              ("after a loss", [x for x in rows if x[2] == "loss"]), ("after one that broke even", [x for x in rows if x[2] == "even"]), (f"after {_clock(LATE)}", [x for x in rows if (x[1]["open"] if x[1].get("open") is not None else x[1]["close"]) >= LATE]))
     flags = 0
     for name, g in groups:
         if not g:

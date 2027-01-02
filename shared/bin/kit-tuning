@@ -78,7 +78,7 @@ def main(argv):
         return 0
     if cmd == "brief":                 # once a month: the first morning brief of the month that has proposals
         month = kit_day.today().strftime("%Y-%m")
-        if kt.load_state().get("shown") == month:
+        if "--no-mark" not in rest and kt.load_state().get("shown") == month:
             return 0
         props = kt.proposals(write=True)
         if props:

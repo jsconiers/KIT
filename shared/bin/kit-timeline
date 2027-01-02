@@ -7,7 +7,7 @@ change boards, freezes, and your leave.
   kit-timeline holidays [YEAR]        the days it doesn't count as working days, and why
 
 DOC defaults to the project's newest draft in drafts/ (.docx, .md, .txt, .pdf with pdftotext); a FILE can be any of
-those or a deck (.pptx). The document is read block by block (paragraphs, list items, table rows), and every check
+those, a deck (.pptx), a workbook (.xlsx), or a .csv file (1.10.2). With no date in it that Kit can read, it says so and exits 2. The document is read block by block (paragraphs, list items, table rows), and every check
 cites its section and words:
 
   durations      a range ("from 04-Jan-2027 to 12-Feb-2027", "04-Jan-2027 - 12-Feb-2027", a table row with start and
@@ -57,6 +57,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_daily as kd  # noqa: E402
 import kit_doctext as kdt  # noqa: E402
+import kit_leave  # noqa: E402
 import kit_ledger  # noqa: E402
 
 PROG = "kit-timeline"
@@ -209,6 +210,8 @@ def cadence(text, start, end):
     07-Jan-2027", "first Tuesday", "1st and 3rd Tuesday", "last Friday"."""
     if unset(text):
         return None
+    if ";" in text:                                      # "first Tuesday; last Friday": each part's own days (1.10.2)
+        return sorted({d for part in text.split(";") if part.strip() for d in cadence(part.strip(), start, end) or []})
     t = text.lower()
     found = set(d for d in all_dates(text) if start <= d <= end)
     wd = next((i for i, w in enumerate(WEEKDAYS) if w in t or w[:3] + " " in t + " "), None)
@@ -268,12 +271,9 @@ def setup(lo, hi, calendar_json=None):
             if not (e.get("all_day") and LEAVE_WORDS.search(title)) or re.search(r"holiday|birthday",
                                                                                   str(e.get("calendar") or ""), re.I):
                 continue
-            a, b = kd.parse_date(str(e.get("start") or "")), kd.parse_date(str(e.get("end") or ""))
-            if a:
-                b = b or a
-                if b > a and str(e.get("end") or "")[11:16] in ("", "00:00"):
-                    b -= dt.timedelta(days=1)            # an all-day event ends at the next day's midnight
-                leave.append((a, max(a, b), "your leave (calendar)"))
+            span = kit_leave.ev_span(e)       # the Mac gives the last day itself, Outlook the day after it (1.10.2)
+            if span:
+                leave.append((*span, "your leave (calendar)"))
     lead = re.search(r"\d+", get("Change board lead time") or "")
     sprint = re.search(r"(\d+)\s*(week|day)", (get("Sprint length") or "2 weeks").lower())
     return {"calendars": [n for n in names if n in CALENDARS], "holidays": holidays,
@@ -338,6 +338,19 @@ def text_ranges(text):
                 out.append((a, b, ae))
         elif JOIN.match(text[ae:bs]):
             out.append((a, b, ae))
+    return out
+
+
+def lengths(text, found):
+    """{a range's position: the length said of it}. A length goes with the nearest range in its own sentence, and with that one only
+    (1.10.2: a phase with no length was judged by another phase's "(6 weeks)")."""
+    ends = [m.end() for m in re.finditer(r"[.;!?][)\"\u201d]?\s+(?=[A-Z(\"\u201c])|\n", text)]
+    which = lambda at: sum(1 for x in ends if x <= at)  # noqa: E731
+    out = {}
+    for d in durations(text):
+        near = min((pos for _a, _z, pos in found if which(pos) == which(d["pos"])), key=lambda pos: abs(pos - d["pos"]), default=None)
+        if near is not None and (near not in out or abs(d["pos"] - near) < abs(out[near]["pos"] - near)):
+            out[near] = d
     return out
 
 
@@ -412,10 +425,9 @@ def check(blocks, cfg, today):
 
     rows_done = set()
     for header, rows in tables(blocks):
-        cs, ce, cd = col(header, "start", "from", "begin"), col(header, "end", "finish", "to", "until", "due"), \
-            col(header, "duration", "length", "effort", "weeks", "days")
-        if cs is None or ce is None or cs == ce:
+        if not start_end(header):
             continue
+        (cs, ce), cd = start_end(header), col(header, "duration", "length", "effort", "weeks", "days")
         for b in rows:
             if SKIP_SECTION.search(b.section or ""):
                 continue
@@ -435,10 +447,10 @@ def check(blocks, cfg, today):
             continue
         text = b.text
         if id(b) not in rows_done:
-            durs = durations(text)
-            for a, z, pos in text_ranges(text):
-                near = min(durs, key=lambda d: abs(d["pos"] - pos)) if durs else None
-                range_check(b, a, z, near)
+            found = text_ranges(text)
+            own = lengths(text, found)
+            for a, z, pos in found:
+                range_check(b, a, z, own.get(pos))
         schedule = id(b) in rows_done or SCHEDULE.search(text) or SCHEDULE.search(b.section or "")
         if not schedule:
             continue
@@ -481,6 +493,76 @@ def check(blocks, cfg, today):
     return out
 
 
+# ---------------------------------------------------------------- a workbook's or a CSV file's rows (1.10.2)
+NUMBERED = re.compile(r"(?:(?:mon|tue|wed|thu|fri|sat|sun)[a-z]*,? +)?(\d{1,2})[/.](\d{1,2})[/.](\d{4}|\d{2})(?:[ T]+\d.*)?", re.I)
+SHORT = re.compile(r"(\d{1,2})[- ]([A-Za-z]{3})[- ](\d{2})")
+SLASHED = re.compile(r"(?<![\d/])\d{1,2}/\d{1,2}/(?:\d{4}|\d{2})(?![\d/])")
+
+
+def sheet_dates(blocks):
+    """Write the dates a spreadsheet program saves (1/4/2027, 4-Jan-27) the way the checks read them, and take the rows over a
+    schedule's headings for what they are. What to say about it, or ""."""
+    rows = [b for b in blocks if b.kind == "row"]
+    parts = [[int(x) for x in m.groups()[:2]] for b in rows for c in b.cells for m in [NUMBERED.fullmatch(c.strip())] if m]
+    day_first = any(a > 12 for a, _b in parts) and not any(b > 12 for _a, b in parts)
+
+    def date(c):
+        m, s = NUMBERED.fullmatch(c.strip()), SHORT.fullmatch(c.strip())
+        try:
+            if m:
+                a, b, y = (int(x) for x in m.groups())
+                month, day = (b, a) if day_first or a > 12 else (a, b)
+                return kd.fmt(dt.date(y + 2000 * (y < 100), month, day))
+            return kd.fmt(dt.datetime.strptime(f"{s.group(1)}-{s.group(2)}-20{s.group(3)}", "%d-%b-%Y").date()) if s else c
+        except ValueError:
+            return c
+    for b in rows:
+        b.cells = [date(c) for c in b.cells]
+        b.text = " | ".join(b.cells)
+    for name in {b.section for b in rows}:                   # a title and a note often sit over the headings
+        mine = [b for b in rows if b.section == name]
+        at = next((i for i, b in enumerate(mine) if len(start_end(b.cells)) == 2), 0)
+        for b in mine[:at]:
+            b.kind = "para"
+    if any(a <= 12 and b <= 12 and a != b for a, b in parts):
+        sure = any(a > 12 or b > 12 for a, b in parts)
+        return f"Dates like 1/4/2027 were read {'day' if day_first else 'month'} first" + ("" if sure else ": nothing in the file says which it is") + "."
+    return ""
+
+
+def start_end(header):
+    """(the start's column, the end's) in a table's headings, or ()."""
+    cs, ce = col(header, "start", "from", "begin"), col(header, "end", "finish", "to", "until", "due")
+    return () if cs is None or ce is None or cs == ce else (cs, ce)
+
+
+def unread(blocks):
+    """What the checks couldn't go by: a PDF's table, a schedule's row without two dates they can read, and dates in figures alone."""
+    out, rows = [kdt.unkept(blocks)], []
+    for header, body in tables(blocks):
+        at = start_end(header)
+        for b in body if at and not SKIP_SECTION.search(body[0].section or "") else []:
+            got = [(b.cells + [""] * len(header))[i].strip() for i in at]
+            if any(got) and not all(one_date(x) for x in got):
+                rows.append(f"{b.where} ({' to '.join(x or 'blank' for x in got)})")
+    if rows:
+        out.append(f"{len(rows)} row{'s' if len(rows) != 1 else ''} of a schedule not checked start against end: " + "; ".join(rows[:6]) + (f"; and {len(rows) - 6} more" if len(rows) > 6 else "") + ".")
+    n = sum(len(SLASHED.findall(b.text)) for b in blocks)
+    if n:
+        out.append(f"{n} date{'s' if n != 1 else ''} written like 1/4/2027 not read: which number is the month can't be told. Write 04-Jan-2027.")
+    return [x for x in out if x]
+
+
+def read(path):
+    """(the document's blocks, [what to say about how they were read])"""
+    suf = path.suffix.lower()
+    if suf not in kdt.READABLE and b"\0" in path.read_bytes()[:8192]:
+        raise Stop(f"{path.name} isn't a kind of file it can read: save it as .xlsx, .csv, .docx, .pdf, or plain text")
+    blocks = kdt.blocks(path)
+    said = sheet_dates(blocks) if suf in kdt.BOOK_SUFFIXES | kdt.LIST_SUFFIXES else ""
+    return blocks, [x for x in [said, *unread(blocks)] if x]
+
+
 # ---------------------------------------------------------------- picking the document
 def pick(target, doc):
     p = pathlib.Path(os.path.expanduser(target))
@@ -496,7 +578,7 @@ def pick(target, doc):
     return proj, max(drafts, key=lambda f: f.stat().st_mtime)
 
 
-def report(path, findings, cfg, today, n_dates, n_durs):
+def report(path, findings, cfg, today, n_dates, n_durs, notes=()):
     c = {k: sum(1 for f in findings if f["level"] == k) for k in ("FAIL", "RISK", "NOTE")}
     cal = ", ".join(cfg["calendars"]) or "no built-in calendar"
     own = sum(1 for why in cfg["holidays"].values() if "timeline.md" in why)
@@ -517,7 +599,10 @@ def report(path, findings, cfg, today, n_dates, n_durs):
         out += [f"- {f['where']}: {f['say']}. \"{f['words']}\"" for f in rows]
         out.append("")
     if not findings:
-        out.append("Nothing found: every date and duration holds up against the setup above.")
+        out.append("Nothing found: every date and duration holds up against the setup above." if not notes else
+                   "Nothing found in what it could read.")
+    if notes:
+        out += [""] * (not findings) + ["## How it was read", ""] + [f"- {n}" for n in notes]
     return "\n".join(out) + "\n"
 
 
@@ -561,12 +646,19 @@ def main(argv):
     a = ap.parse_args(argv)
     try:
         proj, path = pick(a.target, a.doc)
-        blocks = kdt.blocks(path)
-    except (Stop, kdt.Stop) as ex:
+        blocks, notes = read(path)
+    except (Stop, kdt.Stop, kdt.Unreadable, OSError, RuntimeError) as ex:
         print(f"{PROG}: {ex}", file=sys.stderr)
         return 2
     today = kd.today()
     dates = [d for b in blocks for d, _, _ in full_dates(b.text)]
+    if not dates:                                            # it said every date held up (1.10.2)
+        why = (f"nothing was checked: {path.name} has no words Kit can read" if not any(b.text.strip() for b in blocks) else
+               f"nothing was checked: Kit found no date in {path.name} that it can read. It reads 04-Jan-2027, 2027-01-04, and January 4, 2027")
+        print("\n".join([f"{PROG}: {why}.", *notes]), file=sys.stderr)
+        if a.json:
+            print(json.dumps({"document": str(path), "counts": {"FAIL": 0, "RISK": 0, "NOTE": 0}, "findings": [], "checked": False, "notes": [why, *notes]}, indent=1, ensure_ascii=False))
+        return 2
     lo, hi = min(dates + [today]), max(dates + [today])
     try:
         cfg = setup(lo, hi, a.calendar_json)
@@ -575,7 +667,7 @@ def main(argv):
         return 2
     findings = check(blocks, cfg, today)
     n_durs = sum(len(durations(b.text)) for b in blocks)
-    text = report(path, findings, cfg, today, len(dates), n_durs)
+    text = report(path, findings, cfg, today, len(dates), n_durs, notes)
     c = {k: sum(1 for f in findings if f["level"] == k) for k in ("FAIL", "RISK", "NOTE")}
     if a.write:
         if not proj:
@@ -590,7 +682,7 @@ def main(argv):
             kd.write(LATEST, json.dumps({"as_of": today.isoformat(), "checks": checks}, indent=1) + "\n")
             print(f"{PROG}: FAIL {c['FAIL']}, RISK {c['RISK']}, NOTE {c['NOTE']}; wrote {saved}")
     if a.json:
-        print(json.dumps({"document": str(path), "counts": c, "findings": findings}, indent=1, ensure_ascii=False))
+        print(json.dumps({"document": str(path), "counts": c, "findings": findings, "checked": True, "notes": notes}, indent=1, ensure_ascii=False))
     elif not a.write or not proj:
         print(text, end="")
     return 1 if c["FAIL"] or (a.strict and c["RISK"]) else 0

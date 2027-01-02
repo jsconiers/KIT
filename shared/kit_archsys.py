@@ -600,9 +600,13 @@ def cmd_duties(argv):
         print(f"{desk.plural(n, 'duty', 'duties')} from {p.name}.")
         return 0
     if sub == "drop":
+        if len(argv) not in (1, 2):
+            raise desk.Fail(f'{prog} duties drop "SERVICE" ["DUTY"]')
         d = desk.load(path, prog, {"rows": []}, True)
-        keep = [r for r in d["rows"] if not (r["service"].lower() == argv[0].lower() and (len(argv) == 1 or r["duty"].lower() == argv[1].lower()))] if argv else d["rows"]
+        keep = [r for r in d["rows"] if not (r["service"].lower() == argv[0].lower() and (len(argv) == 1 or r["duty"].lower() == argv[1].lower()))]
         n = len(d["rows"]) - len(keep)
+        if not n:
+            raise desk.Fail(f"no duty kept for {' / '.join(argv)} ({prog} duties lists them)")
         d["rows"] = keep
         desk.save(path, d, prog)
         print(f"{n} dropped.")
@@ -676,10 +680,14 @@ def cmd_skills(argv):
         print(f"{argv[0]} needs {argv[1]}.")
         return 0
     if sub == "drop":
-        d = _skills(path, prog, True)
         w = " ".join(argv).lower()
+        if not w:
+            raise desk.Fail(f'{prog} skills drop "WHO or PROJECT"')
+        d = _skills(path, prog, True)
         n = len(d["people"]) + len(d["needs"])
         d["people"], d["needs"] = [p for p in d["people"] if p["name"].lower() != w], [x for x in d["needs"] if x["project"].lower() != w]
+        if len(d["people"]) + len(d["needs"]) == n:
+            raise desk.Fail(f"nobody and no project here called {' '.join(argv)} ({prog} skills lists them)")
         desk.save(path, d, prog)
         print(f"{n - len(d['people']) - len(d['needs'])} dropped.")
         return 0

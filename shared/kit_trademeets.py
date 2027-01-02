@@ -106,6 +106,16 @@ def _date(text):
         return None
 
 
+def _days(ev):
+    """The days an event is on: a three-day conference is on three (1.10.2). An end at midnight, or an all-day one's, is the day after its last."""
+    a, b = _date(ev.get("start")), _date(ev.get("end"))
+    if not a:
+        return []
+    if b and b > a and (kind(ev) == "all-day" or str(ev.get("end"))[11:16] in ("", "00:00")):
+        b -= dt.timedelta(days=1)
+    return [a + dt.timedelta(days=i) for i in range(min((b - a).days, 400) + 1)] if b and b > a else [a]
+
+
 def calendar(days, file=None):
     """(events, the days it can speak for, where they came from, why the calendar itself wasn't read)."""
     a, b = min(days) - dt.timedelta(days=1), max(days) + dt.timedelta(days=2)      # a day each side: the calendar's clock may not be New York's
@@ -165,7 +175,7 @@ def cmd(ti, argv):
     got = judge(seen, events)
     during, rest = [(t, r) for t, k, r in got if k == "meeting"], [t for t, k, _r in got if k != "meeting"]
     other = {k: sum(1 for _t, x, _r in got if x == k) for k, _w in OTHER}
-    full = {d for ev in events for d in (_date(ev.get("start")),) if d}
+    full = {d for ev in events for d in _days(ev)}
     empty = sorted({t["date"] for t in seen} - full)
     if as_json:
         print(json.dumps({"from": a.isoformat(), "to": b.isoformat(), "calendar": where if have else "", "calendar_failed": why, "trades": len(trades), "no_open_time": len(trades) - len(timed),

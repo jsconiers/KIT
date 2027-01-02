@@ -76,8 +76,31 @@ def find(cid):
         sys.exit(f"kit-cooloff: no held draft {cid} (kit-cooloff list)")
 
 
+def ready_when(d):
+    """When a held draft is ready to reread, or None when its file doesn't say (one changed by hand)."""
+    try:
+        t = dt.datetime.fromisoformat(d.get("ready_at") or "")
+    except (TypeError, ValueError):
+        return None
+    return t if t.tzinfo is None else t.astimezone().replace(tzinfo=None)
+
+
 def ready(d, at=None):
-    return dt.datetime.fromisoformat(d["ready_at"]) <= (at or dt.datetime.now())
+    """Never for one that doesn't say when: it stays held until --early (1.10.2)."""
+    t = ready_when(d)
+    return t is not None and t <= (at or dt.datetime.now())
+
+
+def when_said(d):
+    t = ready_when(d)
+    return f"{t:%a %d-%b %H:%M}" if t else "a time its file doesn't say"
+
+
+def held_said(d, form):
+    try:
+        return format(dt.datetime.fromisoformat(d.get("held_at") or ""), form)
+    except (TypeError, ValueError):
+        return "?"
 
 
 def cmd_check(a):
@@ -95,20 +118,28 @@ def cmd_check(a):
     return 1 if hold else 0
 
 
+BAD = "{} can't be read, so a draft held there isn't listed. It's kept as it is, in {}"
+
+
 def cmd_list(a):
     items = kc.held()
     if a.json:
+        for n in kc.unreadable():
+            print(f"kit-cooloff: {BAD.format(n, kc.STATE)}", file=sys.stderr)
         print(json.dumps([dict({k: d.get(k) for k in ("id", "held_at", "ready_at", "to", "subject", "score")},
                                stale=kit_stale.held_notes(d)) for d in items], indent=1))
         return 0
+    bad = kc.unreadable()
+    if bad:
+        print(f"kit-cooloff: {BAD.format(', '.join(bad), kc.STATE)}")
     if not items:
-        print("kit-cooloff: no drafts cooling off")
+        if not bad:
+            print("kit-cooloff: no drafts cooling off")
         return 0
     for d in items:
-        when = dt.datetime.fromisoformat(d["ready_at"])
-        state = "ready to reread" if ready(d) else f"ready {when:%a %d-%b %H:%M}"
+        state = "ready to reread" if ready(d) else f"ready {when_said(d)}"
         to = (d.get("to") or ["?"])[0] + (f" +{len(d['to']) - 1}" if len(d.get("to") or []) > 1 else "")
-        print(f"{d['id']:<5} held {dt.datetime.fromisoformat(d['held_at']):%d-%b %H:%M}  {state:<24} {to[:28]:<28} "
+        print(f"{d['id']:<5} held {held_said(d, '%d-%b %H:%M')}  {state:<24} {to[:28]:<28} "
               f"{(d.get('subject') or '')[:50]}")
         for n in kit_stale.held_notes(d):
             print(f"      went stale: {n}")
@@ -117,9 +148,8 @@ def cmd_list(a):
 
 def cmd_show(a):
     _, d = find(a.id)
-    when = dt.datetime.fromisoformat(d["ready_at"])
-    print(f"{d['id']}: held {dt.datetime.fromisoformat(d['held_at']):%a %d-%b %H:%M}, "
-          + ("ready to reread now" if ready(d) else f"ready {when:%a %d-%b %H:%M}"))
+    print(f"{d['id']}: held {held_said(d, '%a %d-%b %H:%M')}, "
+          + ("ready to reread now" if ready(d) else f"ready {when_said(d)}"))
     print(f"Why: heat {d.get('score')}: " + "; ".join(d.get("reasons") or []))
     print(f"To: {', '.join(d.get('to') or [])}" + (f"\nCc: {', '.join(d['cc'])}" if d.get("cc") else ""))
     print(f"Subject: {d.get('subject') or ''}")
@@ -146,8 +176,7 @@ def kitmail_command():
 def cmd_release(a):
     path, d = find(a.id)
     if not ready(d) and not a.early:
-        when = dt.datetime.fromisoformat(d["ready_at"])
-        print(f"kit-cooloff: {d['id']} is cooling off until {when:%a %d-%b %H:%M}; reread it first "
+        print(f"kit-cooloff: {d['id']} is cooling off until {when_said(d)}; reread it first "
               f"(kit-cooloff show {d['id']}), or --early to open it now")
         return 1
     fd, tmp = tempfile.mkstemp(prefix="kit-cooloff-", suffix=".txt")
@@ -231,7 +260,9 @@ def cmd_drop(a):
 
 
 def cmd_brief(a):
-    items = kc.held()
+    items, bad = kc.held(), kc.unreadable()
+    if bad:
+        print("Drafts cooling off: " + BAD.format(", ".join(bad), kc.STATE))
     if not items:
         return 0
     ok = [d["id"] for d in items if ready(d)]
@@ -240,8 +271,11 @@ def cmd_brief(a):
     if ok:
         parts.append(f"{len(ok)} ready to reread ({', '.join(ok)})")
     if wait:
-        nxt = min(dt.datetime.fromisoformat(d["ready_at"]) for d in wait)
-        parts.append(f"{len(wait)} still cooling (next {nxt:%a %H:%M})")
+        times = [t for t in map(ready_when, wait) if t]
+        parts.append(f"{len(wait)} still cooling" + (f" (next {min(times):%a %H:%M})" if times else ""))
+        unsaid = [str(d.get("id") or "?") for d in wait if ready_when(d) is None]
+        if unsaid:
+            parts.append(f"{', '.join(unsaid)} {'has' if len(unsaid) == 1 else 'have'} no time to be ready in the file, so {'it stays' if len(unsaid) == 1 else 'they stay'} held")
     old = [d["id"] for d in items if kit_stale.held_notes(d)]
     if old:
         parts.append(f"{', '.join(old)} {'says' if len(old) == 1 else 'say'} a day that has moved on")

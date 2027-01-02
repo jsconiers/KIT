@@ -203,10 +203,7 @@ def cmd(ti, argv):
             _saved(desk, keep, ti.JOURNAL, led, found, f.name)
         print(f"Kept {desk.plural(len(found), 'open time')} in journal/{LEDGER}. `kit-tradeinsights rule` can judge those trades by when they opened now.")
         return 0
-    a, b = tr._span(argv)
-    days_opt = desk.opt(argv, "--days")
-    if days_opt:
-        a = b - dt.timedelta(days=int(desk.number(days_opt, "--days", 5, 730, True)))
+    a, b = tr.span_days(argv)
     if argv:
         raise desk.Fail(usage)
     import kit_undo

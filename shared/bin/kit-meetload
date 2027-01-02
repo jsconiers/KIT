@@ -69,6 +69,15 @@
         a week across time zones (1.10.0): each hour at home and where you'll be, and the moment the clock changes. The trip's
         times are by the clock there
         (each of these reads --json FILE or --ics FILE in place of the calendar, and changes nothing on it)
+  kit-meetload poll FILE|- [--invited 12 | --invited "Ana; Ben; Cy"]
+        a poll's last votes (1.10.2): what each choice has, and the fewest replies still to come that could change the winner. FILE is
+        the poll's export, or a table pasted in; a tie shows as a tie
+  kit-meetload strays [--days 90] [--before FILE] [--json FILE | --ics FILE]
+        moved meetings left behind (1.10.2): one date of a repeating meeting that was moved by itself, and stayed there when the
+        series got a new invitation. An .ics export says most; --before is an older export to compare with (exit 1 when there's one)
+  kit-meetload oldroom ["MEETING"] [--was "ROOM 204"] [--in FILE|FOLDER]... [--days 60] [--json FILE | --ics FILE]
+        a room change, everywhere (1.10.2): where the old room is still written, in the calendar's notes, your to-dos, briefs, drafts,
+        coming meeting papers, and the files you name; and what wasn't looked at (exit 1 when it's still somewhere)
   kit-meetload lighter [DAY] [--simple 20]
         a lighter day, when you ask for one (1.9.1): what has to stay (other people, somewhere to be, a firm date),
         what could move, the short simple work grouped by kind, and what to leave for another day. It only
@@ -123,6 +132,9 @@
         or at Home. Certain: they overlap, or the drive between them is longer than the time between them. Might be:
         only the drive home and back out makes them meet, a drive isn't known, or a place was read out of a title.
         Read only: nothing is put on a calendar
+  kit-meetload car --drives "WORDS IN THE TITLE=WHO"... [--at "WHO=Home"]... [--days 7] [--from DATE] [--json FILE | --ics FILE]
+        the car, in the right place (1.10.2): each time another driver takes the car on, whether it's where they are. You say who
+        drives to what, and where the next driver is then; without it, it says what's missing
 
   kit-meetload fit [--date DATE] [--profile P] [--json FILE | --ics FILE] [--as-json]
   kit-meetload fit brief
@@ -820,6 +832,7 @@ def time_map(meetings, blocks, start, end, profile, wh, projects, rules):
     distinct = {p: {w for w in _words(p + " " + " ".join(info["titles"])) if len(seen[w]) == 1}
                 for p, info in projects.items()}
     rows, loose = {}, []
+    work = [day_bounds(start + dt.timedelta(days=i), profile, wh) for i in range((end - start).days) if work_day(start + dt.timedelta(days=i), profile)]
     for kind, evs in (("meeting", meetings), ("block", blocks)):
         for e in evs:
             s, t = max(e["s"], dt.datetime.combine(start, dt.time())), min(e["e"], dt.datetime.combine(end, dt.time()))
@@ -828,20 +841,19 @@ def time_map(meetings, blocks, start, end, profile, wh, projects, rules):
             h = (t - s).total_seconds() / 3600
             proj, how = match_project(e["title"], projects, rules, distinct)
             if proj:
-                r = rows.setdefault(proj, {"project": proj, "hours": 0.0, "meetings": 0, "blocks": 0, "how": set()})
+                r = rows.setdefault(proj, {"project": proj, "hours": 0.0, "meetings": 0, "blocks": 0, "how": set(), "in": []})
                 r["hours"] += h
+                r["in"] += [(max(s, a), min(t, b)) for a, b in work if s < b and t > a]
                 r["meetings" if kind == "meeting" else "blocks"] += 1
                 r["how"].add(how)
             else:
                 loose.append((h, e["title"], kind))
-    total_work = sum(hours([[a, b]]) for a, b in (day_bounds(start + dt.timedelta(days=i), profile, wh)
-                                                    for i in range((end - start).days)
-                                                    if work_day(start + dt.timedelta(days=i), profile)))
+    total_work = sum(hours([[a, b]]) for a, b in work)
     out = sorted(rows.values(), key=lambda r: -r["hours"])
     for r in out:
         info = projects.get(r["project"], {})
         r.update(hours=round(r["hours"], 1), how=sorted(r["how"]), priority=info.get("priority", ""),
-                 rank=info.get("rank"), share=round(100 * r["hours"] / total_work) if total_work else None)
+                 rank=info.get("rank"), share=round(100 * hours(r.pop("in")) / total_work) if total_work else None)      # of working hours, so by them (1.10.2)
     mism = []
     for p, info in projects.items():
         if info.get("rank") == 1 and p not in rows:
@@ -1107,6 +1119,11 @@ def main(argv):
             import kit_weekmore
             import kit_wherewhen
             fn = getattr(kit_wherewhen if argv[0] in ("moving", "zones") else kit_weekmore, "cmd_" + argv[0])
+            return kit_desk.call("kit-meetload", lambda a: fn(sys.modules[__name__], a), argv[1:])
+        if argv and argv[0] in ("poll", "strays", "oldroom"):       # 1.10.2
+            import importlib
+            import kit_desk
+            fn = getattr(importlib.import_module("kit_" + argv[0]), "cmd_" + argv[0])
             return kit_desk.call("kit-meetload", lambda a: fn(sys.modules[__name__], a), argv[1:])
         if argv and argv[0] in ("lighter", "worth"):       # 1.9.1
             import kit_desk

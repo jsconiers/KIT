@@ -58,7 +58,7 @@ Identical surface to the Mac tool:
 
 ```
 kitcal calendars
-kitcal events [--from DATE] [--to DATE] [--cal NAME ...]
+kitcal events [--from DATE] [--to DATE] [--cal NAME ...] [--details]
 kitcal free [--date DATE] [--from HH:MM] [--to HH:MM]
 kitcal add --title T (--start "DATE HH:MM" --end "DATE HH:MM" | --all-day --date DATE)
            [--cal NAME] [--location L] [--notes N] [--alert MINUTES]

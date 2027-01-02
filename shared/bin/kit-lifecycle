@@ -223,7 +223,7 @@ def load_eol(path):
     entries = data.get("entries", data) if isinstance(data, dict) else data
     out = []
     for e in entries:
-        out.append({"product": e.get("product", ""), "cycle": str(e.get("cycle", e.get("version", ""))),
+        out.append({"product": e.get("product", ""), "cycle": str(next((v for v in (e.get("cycle"), e.get("version")) if v is not None), "")),
                     "eol": kr.parse_date(str(e.get("eol", ""))),
                     "extended": kr.parse_date(str(e.get("extended", ""))),
                     "source": e.get("source", ""), "checked": kr.parse_date(str(e.get("checked", "")))})

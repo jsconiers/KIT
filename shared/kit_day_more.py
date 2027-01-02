@@ -46,7 +46,7 @@ def _day(d):
 
 def _clock(text, what="a time"):
     m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", (text or "").strip().lower())
-    if not m or int(m.group(1)) > 23 or int(m.group(2) or 0) > 59:
+    if not m or int(m.group(1)) > 23 or int(m.group(2) or 0) > 59 or m.group(3) and not 1 <= int(m.group(1)) <= 12:
         raise desk.Fail(f"{what} is a time of day, like 18:00 or 6pm: not {text!r}")
     h = int(m.group(1)) % 12 + (12 if m.group(3) == "pm" else 0) if m.group(3) else int(m.group(1))
     return dt.time(h, int(m.group(2) or 0))
@@ -163,7 +163,7 @@ def cmd_evening(ml, argv):
 
 # ------------------------------------------------------------------ try a change to a routine (o35)
 def holidays(year):
-    """US federal holidays, by the day each is observed on a calendar."""
+    """US federal holidays: each one's own day, and the day off for it when it falls on a weekend (kit-timeline works those out; 1.10.2)."""
     def nth(month, weekday, n):
         d = dt.date(year, month, 1)
         d += dt.timedelta(days=(weekday - d.weekday()) % 7 + 7 * (n - 1))
@@ -172,7 +172,9 @@ def holidays(year):
     def last(month, weekday):
         d = dt.date(year, month + 1, 1) - dt.timedelta(days=1)
         return d - dt.timedelta(days=(d.weekday() - weekday) % 7)
-    return {dt.date(year, 1, 1): "New Year's Day", nth(1, 0, 3): "Martin Luther King Jr. Day", nth(2, 0, 3): "Presidents' Day", last(5, 0): "Memorial Day",
+    import kit_archsys
+    off = {d: f"{why} (the day off for it)" for d, why in kit_archsys.tool("kit-timeline").us_federal(year).items()}
+    return {**off, dt.date(year, 1, 1): "New Year's Day", nth(1, 0, 3): "Martin Luther King Jr. Day", nth(2, 0, 3): "Presidents' Day", last(5, 0): "Memorial Day",
             dt.date(year, 6, 19): "Juneteenth", dt.date(year, 7, 4): "Independence Day", nth(9, 0, 1): "Labor Day", nth(10, 0, 2): "Columbus Day",
             dt.date(year, 11, 11): "Veterans Day", nth(11, 3, 4): "Thanksgiving", dt.date(year, 12, 25): "Christmas Day"}
 
@@ -290,6 +292,7 @@ def cmd_where(argv):
     import kit_save
     js, ics, brief = desk.opt(argv, "--json"), desk.opt(argv, "--ics"), desk.flag(argv, "--brief")
     within = desk.opt(argv, "--within")
+    within = desk.number(within, "--within", 1, 2880, True) if within else 0
     desk.done(argv, "kit-meetprep where [--within MINUTES] [--brief] [--json FILE | --ics FILE]")
     now, t = kd.now(), kd.today()
     raw = kit_calread.read(t, t + dt.timedelta(days=2), js, ics)
@@ -306,7 +309,7 @@ def cmd_where(argv):
         place, was = place_of(ev), seen.get(key) or {}
         first = was.get("first", place)
         keep[key] = {"first": first, "now": place, "start": start.isoformat()}
-        if start < now or within and (start - now).total_seconds() > desk.number(within, "--within", 1, 2880, True) * 60:
+        if start < now or within and (start - now).total_seconds() > within * 60:
             continue
         if place != first and (place or first):
             out.append((start, (ev.get("title") or ev.get("subject") or "(no title)").strip(), place, first))

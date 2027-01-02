@@ -280,7 +280,9 @@ def keep_asks(kit, rows):
     import kit_save
     p = pathlib.Path(kit) / ASKS
     kit_read.keep(p, kit)
-    kit_save.as_json(p, {"asks": rows})
+    d = kit_read.data(p, {}, what="so your saved questions weren't tried", kit=kit)
+    left = [a for a in d.get("asks", []) if not (isinstance(a, dict) and a.get("q") and a.get("path"))] if isinstance(d.get("asks", []), list) else []
+    kit_save.as_json(p, dict(d, asks=rows + left))          # what a later Kit put beside them stays (1.10.2)
 
 
 def try_asks(rows, find, top=5, known=None):

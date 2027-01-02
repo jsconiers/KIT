@@ -216,10 +216,11 @@ ALLOW += [
     "Bash(kit-dedupe *)",
     # kit-acronyms: It reads documents and writes, only with --write, a report in reviews/.
     "Bash(kit-acronyms *)",
-    # kit-glossary: Its reading commands; build, add, and remove change the glossary only with --write, so
-    # Claude Code asks.
+    # kit-glossary: Its reading commands; build, add, and remove change the glossary only with --write, and
+    # measure add and drop change the measures, so Claude Code asks.
     "Bash(kit-glossary show *)", "Bash(kit-glossary check *)", "Bash(kit-glossary table *)",
-    "Bash(kit-glossary retired)", "Bash(kit-glossary page *)",
+    "Bash(kit-glossary retired)", "Bash(kit-glossary page *)", "Bash(kit-glossary measure show *)",
+    "Bash(kit-glossary measure check *)",
     # kit-tables: It reads the files you name and changes nothing.
     "Bash(kit-tables *)",
     # kit-pages: It reads documents and writes, only with --write, a report in reviews/.
@@ -554,8 +555,9 @@ ASK += [
     # kit-peer-lessons: Accepting adds another person's lesson to the ones every session loads, and declining
     # decides it: each asks.
     "Bash(kit-peer-lessons accept *)", "Bash(kit-peer-lessons decline *)",
-    # kit-homelab: kit-model --apply changes models.json, so it asks.
-    "Bash(kit-homelab kit-model --apply)", "Bash(kit-homelab kit-model --apply *)",
+    # kit-homelab: kit-model --apply changes models.json. night run starts the jobs you queued, and a
+    # transcribing one sends a recording to the model kit-lane names. So each asks.
+    "Bash(kit-homelab kit-model --apply)", "Bash(kit-homelab kit-model --apply *)", "Bash(kit-homelab night run)",
     # kit-lane: run and transcribe send text or audio to a model outside Claude, so each asks. jobs move and
     # jobs back change which model a job goes to.
     "Bash(kit-lane run *)", "Bash(kit-lane transcribe *)", "Bash(kit-lane jobs move *)", "Bash(kit-lane jobs back *)",
@@ -742,12 +744,59 @@ def _interactive():
         return False
 
 
+RUN_CONFIG = INSTALL_DIR / "shared/morning/config"
+
+
+def _named():
+    """(the name already in Kit's run settings, whether it's only the one the settings' example had before 1.10.2)."""
+    import kit_runconfig
+    name = str(kit_runconfig.read(RUN_CONFIG).get("OWNER_NAME") or "").strip()
+    return name, name == "Alex"
+
+
+def _queue_name():
+    """What an earlier install called its owner: the heading it put in the queue, or ""."""
+    import kit_queue
+    try:
+        name = kit_queue.owner_section((KIT / "QUEUE.md").read_text(encoding="utf-8", errors="replace").splitlines()) or ""
+    except OSError:
+        name = ""
+    return "" if name in ("your owner", "Owner") or "{{" in name else name
+
+
+def record_owner():
+    """Put the owner's name in the run settings when there's none, so the runs, the briefs, and the handbook call them one thing (1.10.2).
+    A name that's there is theirs and stays. With no settings yet, they start as the example, with the name filled in. What to say about it, or ""."""
+    name, example = _named()
+    if name:
+        other = owner()
+        return (f"Kit's runs call you {name}, as its example settings did, and your new files say {other}: set the one you want with kit-settings (OWNER_NAME)."
+                if example and other not in (name, "your owner") else "")
+    new = owner()
+    if new == "your owner" or not re.fullmatch(r"[\w .,'\u2019-]{1,60}", new):    # the settings are read as shell
+        return "Kit doesn't know what to call you yet: set OWNER_NAME with kit-settings."
+    try:
+        start = RUN_CONFIG if RUN_CONFIG.exists() else RUN_CONFIG.with_name("config.example")      # a new one has every setting in it, as kit-settings starts it
+        was = start.read_bytes().decode("utf-8") if start.exists() else ""
+    except (OSError, UnicodeDecodeError):
+        return f"Kit couldn't read {RUN_CONFIG}, so it left it alone: put OWNER_NAME=\"{new}\" in it."
+    end, line = "\r\n" if "\r\n" in was else "\n", f'OWNER_NAME="{new}"'
+    text, n = re.subn(r"(?m)^OWNER_NAME=[^\r\n]*", lambda m: line, was)
+    RUN_CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    write_text_atomic(RUN_CONFIG, text if n else was + (end if was and not was.endswith("\n") else "") + line + end)
+    return f"Kit will call you {new} (OWNER_NAME in its settings; kit-settings changes it)."
+
+
 def _owner_name():
-    """First name for {{OWNER}} in templates: KIT_OWNER; else the first name in the account's full
+    """First name for {{OWNER}} in templates: OWNER_NAME in the run settings (1.10.2); else KIT_OWNER; else what an
+    earlier install called them; else the first name in the account's full
     name (the macOS or Linux account's real name; on Windows the directory's display name, or the
     local account's full name); else, with someone at the keyboard, ask. Never the bare login (a
     name like "arivera" or "jsmith"), which isn't what anyone wants to be called."""
-    name = os.environ.get("KIT_OWNER", "").strip()
+    name, example = _named()
+    if name and not example:
+        return name
+    name = os.environ.get("KIT_OWNER", "").strip() or _queue_name()
     if name:
         return name
     login = (os.environ.get("USER") or os.environ.get("USERNAME") or "").strip()
@@ -954,6 +1003,7 @@ def cmd_scaffold(args):
                 os.chmod(p, 0o700)
     if any(agents.values()):
         write_text_atomic(AGENT_MARK, json.dumps(marks, indent=2, sort_keys=True) + "\n")
+    said = record_owner()
     print(f"Kit's files: {len(created)} created, {len(kept)} kept as they were.")
     print(f"Kit's staff in {KIT / 'agents'}: {len(agents['created'])} added, {len(agents['updated'])} updated, "
           f"{len(agents['current'])} already current, {len(agents['kept'])} kept (edited by you).")
@@ -967,6 +1017,8 @@ def cmd_scaffold(args):
               f"release notes in {notes}.")
     elif not prev:
         print(f"Kit version {cur['version']} ({cur['commit'][:7]}).")
+    if said:
+        print(said)
     if newer:
         print("Kept your KIT.md; the packaged version is KIT.md.new, so compare and merge if you like.")
     report_skills(install_skills())
@@ -1115,9 +1167,14 @@ def install_skills(src=None, dest_root=None):
         shutil.copytree(str(folder), str(fresh), ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         write_text_atomic(fresh / SKILL_MARK, json.dumps(
             {"installed_by": "kit", "date": today(), "sha256": want}, indent=2) + "\n")
+        old = dest_root / f".{folder.name}.kit-old"
+        if old.exists():
+            shutil.rmtree(str(old))
         if dest.exists():
-            shutil.rmtree(str(dest))                 # Kit's own, unedited copy: refresh it
+            os.replace(str(dest), str(old))          # Kit's own, unedited copy: out of the way first, and gone once the new one is in (1.10.2)
         os.replace(str(fresh), str(dest))
+        if old.exists():
+            shutil.rmtree(str(old))
     return installed, updated, current, skipped
 
 

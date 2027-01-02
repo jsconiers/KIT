@@ -37,6 +37,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_audience  # noqa: E402
 import kit_ledger  # noqa: E402
+import kit_width  # noqa: E402
 import kit_privacy  # noqa: E402
 import kit_day  # noqa: E402
 
@@ -83,7 +84,10 @@ def main(argv):
         if len(argv) < 3 or argv[2] not in kit_audience.AUDIENCES:
             print(f"kit-privacy declare PLACE AUDIENCE [WHAT...] (an audience is one of {', '.join(kit_audience.AUDIENCES)})")
             return 2
-        name = argv[1].strip("/")
+        name = pathlib.Path(os.path.normpath(argv[1].strip("/"))).as_posix()
+        if name in ("", ".") or name.split("/")[0] == ".." or os.path.isabs(name):
+            print(f"kit-privacy: {argv[1]} isn't a place inside Kit's folder, so it wasn't declared")
+            return 1
         if not (KIT / name).exists():
             print(f"kit-privacy: there's no {name} in Kit's folder")
             return 1
@@ -129,9 +133,11 @@ def main(argv):
     for b in bad:
         print(f"  {b}")
     w = max([len(r["name"]) for r in m["rows"]] + [5])
-    for r in m["rows"]:
-        print(f"{r['name']:<{w}}  {r['audience'] or 'not declared':<12}  {r['files']:>6} files  history: {r['history']:<10}  "
-              f"backup: {r['backup']:<9}  texts: {r['texts']:<11}  models: {r['models']}")
+    lines = [f"{r['name']:<{w}}  {r['audience'] or 'not declared':<12}  {r['files']:>6} files  history: {r['history']:<10}  "
+             f"backup: {r['backup']:<9}  texts: {r['texts']:<11}  models: {r['models']}" for r in m["rows"]]
+    if lines:
+        print("\n".join(kit_width.lay(("Record", "For", "Files", "History", "Backup", "Texts", "Models"),
+                                      [(r["name"], r["audience"] or "not declared", r["files"], r["history"], r["backup"], r["texts"], r["models"]) for r in m["rows"]], lines)))
     return 0
 
 

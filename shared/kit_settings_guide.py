@@ -318,10 +318,9 @@ def undo(kit):
         raise ValueError("there's no save from this page to undo")
     if s["why"]:
         raise ValueError(f"it can't be undone here: {s['why']}. Snapshots can still put the settings back")
-    out = []
-    for source, f in s["files"].items():
-        path = pathlib.Path(kit) / source
-        kit_save.data(path, pathlib.Path(f["backup"]).read_bytes())
+    out, was = [], {source: pathlib.Path(f["backup"]).read_bytes() for source, f in s["files"].items()}      # every copy read before any is put back
+    for source, data in was.items():
+        kit_save.data(pathlib.Path(kit) / source, data)
         out.append(source)
     d = state(kit)
     d["saves"] = (d.get("saves") or [])[1:]

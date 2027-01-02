@@ -8,8 +8,9 @@ deadline. Everything is a plain list of (start, end) datetimes; nothing here rea
   take(free, need, inside=None) ((start, end), what's left) for the first stretch of NEED minutes in a row, inside one
                                 of INSIDE's spans when given, or (None, FREE) when there's none
   take_pieces(free, need, least=15)
-                                ([pieces], what's left) for NEED minutes in pieces of LEAST or more, earliest first, or
-                                (None, FREE) when they don't add up
+                                ([pieces], what's left) for NEED minutes in pieces of LEAST or more, earliest first, but
+                                for the last one, which is what remains and can be shorter, or (None, FREE) when they
+                                don't add up
   take_back(free, need, least=15)
                                 the same from the latest time backward
 

@@ -105,7 +105,7 @@ for n in ("x.sh", "bin/deploy", ".env", "x.mjs"):
 (plug / "wide.txt").write_bytes(f"key={KEY}\n".encode("utf-16"))
 (plug / "logo.png").write_bytes(b"\x89PNG\r\n\0\0" + KEY.encode())
 (plug / "fine.rb").write_text("puts 1\n")
-got = kp.scan_files(plug, [])
+got = kp.scan_files(plug, [], [])
 ok(all(any(p.startswith(f"{n}:1:") for p in got) for n in ("x.sh", "bin/deploy", ".env", "x.mjs", "wide.txt")), "a key is found in any file that's text", got)
 ok(any(p.startswith(".env: an environment file") for p in got) and not any("logo.png" in p or "fine.rb" in p for p in got),
    "an environment file is a problem whatever it holds; a picture and a clean file aren't", got)

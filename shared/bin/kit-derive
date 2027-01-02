@@ -787,15 +787,17 @@ def cmd_push(master, copies, only, yes, force):
         scratch_dir = state_path(master).parent / "scratch"
         scratch_dir.mkdir(parents=True, exist_ok=True)
         scratch = scratch_dir / spec["path"].name
-        scratch.write_bytes(data)
-        code, out = inplace("begin", spec["path"])
-        if code != 0:
-            scratch.unlink()                  # a copy of the document isn't left behind (1.10.0)
-            print(f"{name}: kit-inplace begin refused it: {out.splitlines()[-1] if out else code}")
-            failed += 1
-            continue
-        code, out = inplace("write", spec["path"], "--from", scratch)
-        scratch.unlink()
+        try:
+            scratch.write_bytes(data)
+            code, out = inplace("begin", spec["path"])
+            if code != 0:
+                print(f"{name}: kit-inplace begin refused it: {out.splitlines()[-1] if out else code}")
+                failed += 1
+                continue
+            code, out = inplace("write", spec["path"], "--from", scratch)
+        finally:                              # a copy of the document isn't left behind (1.10.0), however this ends (1.10.2)
+            if scratch.exists():
+                scratch.unlink()
         if code != 0:
             print(f"{name}: kit-inplace write refused it: {out.splitlines()[-1] if out else code}")
             failed += 1

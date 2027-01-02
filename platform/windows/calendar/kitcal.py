@@ -15,13 +15,16 @@
 # - Writes to read-only calendars are refused (PR_ACCESS / MAPI_ACCESS check).
 #
 #   kitcal calendars
-#   kitcal events [--from DATE] [--to DATE] [--cal NAME ...]
+#   kitcal events [--from DATE] [--to DATE] [--cal NAME ...] [--details]
 #   kitcal free [--date DATE] [--from HH:MM] [--to HH:MM]
 #   kitcal add --title T (--start "DATE HH:MM" --end "DATE HH:MM" | --all-day --date DATE)
 #              [--cal NAME] [--location L] [--notes N] [--alert MINUTES]
 #   kitcal move --id ID --start "DATE HH:MM" [--end "DATE HH:MM"] [--span this|future]
 #   kitcal update --id ID [--title T] [--location L] [--notes N] [--cal NAME] [--span this|future]
 #   kitcal delete --id ID [--span this|future]
+#
+# --details adds each event's notes, the series its dates share, and for a date
+# changed by itself the one it stands for.
 #
 # DATE is YYYY-MM-DD, "today", or "tomorrow". Output is JSON. Config:
 # %USERPROFILE%\Claude\Agents\kit\.install\calendar\config.json
@@ -469,7 +472,22 @@ def ident(e):
     return event_entry_id(e) + "|" + show(to_local_naive(e.Start))
 
 
-def describe(e):
+def original_start(e):
+    """The date a changed occurrence stands for, or None: the series' own list of exceptions says."""
+    if recurrence_state(e) != OL_EXCEPTION:
+        return None
+    try:
+        exceptions = e.Parent.GetRecurrencePattern().Exceptions
+        for i in range(1, int(exceptions.Count) + 1):
+            x = exceptions.Item(i)
+            if not x.Deleted and x.AppointmentItem.Start == e.Start:
+                return to_local_naive(x.OriginalDate)
+    except Exception:
+        pass
+    return None
+
+
+def describe(e, details=False):
     start = to_local_naive(e.Start)
     end = to_local_naive(e.End)
     allday = is_all_day(e)
@@ -504,6 +522,12 @@ def describe(e):
                         4: "working elsewhere"}.get(int(e.BusyStatus), "busy")
     except Exception:
         pass
+    if details:
+        d["notes"] = _safe_str(getattr(e, "Body", "") or "")
+        d["series"] = event_entry_id(e)
+        was = original_start(e)
+        if was is not None:
+            d["moved_from"] = show_day(was) if allday else show(was)
     return d
 
 
@@ -624,7 +648,7 @@ def cmd_events(ns, args, default_calendar, exclude_names):
         return
     found = query(cals, frm, to)
     found_sorted = sorted(found, key=lambda e: to_local_naive(e.Start) or datetime.min)
-    emit([describe(e) for e in found_sorted])
+    emit([describe(e, args.flag("details")) for e in found_sorted])
 
 
 def cmd_free(ns, args, default_calendar, exclude_names):

@@ -179,7 +179,7 @@ def _main(argv):
         if a.write and new:
             kc.write_pending(new)
         if a.json:
-            print(json.dumps({"found": len(found), "new": new, "skipped": skipped, "written": bool(a.write)},
+            print(json.dumps({"found": len(found), "new": new, "skipped": skipped, "written": bool(a.write and new)},
                              indent=2))
             return 0
         if a.brief:

@@ -44,11 +44,14 @@ GROUP = re.compile(r"\b(team|anyone|someone|whoever|all,|hi all|hello all|folks)
 FYI = re.compile(r"\b(fyi|for your information|for awareness|newsletter|update|status report|minutes|recap|summary)\b", re.I)
 
 
+STOP = re.compile(r"\.(?:\s|$)")           # the end of a sentence, not the dot in an address (1.10.2)
+
+
 def setup_names(field):
     v = kd.setting(kd.read(SETUP), field)
     if not v or v.lower().startswith("not set") or v.lower().startswith("optional"):
         return []
-    return [x.strip().lower() for x in re.split(r"[;,]", v.split(".")[0]) if x.strip()]
+    return [x.strip().lower() for x in re.split(r"[;,]", STOP.split(v)[0]) if x.strip()]
 
 
 def classify(m, me, priority, delegates):
@@ -92,7 +95,7 @@ def build(msgs):
     me = kd.owner().lower() if kd.owner() != "Owner" else ""
     me_field = kd.setting(kd.read(SETUP), "My name or address")
     if me_field and not me_field.lower().startswith(("not set", "optional")):
-        me = me_field.split(".")[0].strip().lower()
+        me = STOP.split(me_field)[0].strip().lower()
     priority = setup_names("Priority senders")
     delegates = setup_names("Delegated topics")
     rows = []

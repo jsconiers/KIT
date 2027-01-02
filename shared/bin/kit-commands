@@ -117,7 +117,7 @@ def plain(s):
 
 def width():
     try:
-        return max(60, min(120, os.get_terminal_size().columns))
+        return max(40, min(120, os.get_terminal_size().columns))
     except OSError:
         return 100
 
@@ -178,11 +178,11 @@ def cmd_list(reg, args):
                 if not kc.on_path(e) and e.get("area") != kc.INTERNAL:
                     tags.append("not on the PATH")
             text = plain(e.get("help", "")) + (f" [{'; '.join(tags)}]" if tags else "")
-            lead = f"  {name:<22} "
-            if len(lead) > 25:
+            lead, at = f"  {name:<22} ", 25 if w >= 60 else 6
+            if len(lead) > at:
                 print(f"  {name}")
-                lead = " " * 25
-            print(textwrap.fill(text, width=w, initial_indent=lead, subsequent_indent=" " * 25,
+                lead = " " * at
+            print(textwrap.fill(text, width=w, initial_indent=lead, subsequent_indent=" " * at,
                                 break_long_words=False, break_on_hyphens=False))
     return 0
 

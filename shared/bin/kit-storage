@@ -85,7 +85,8 @@ def sample():
     if rows and rows[-1]["day"] == today():
         return rows
     sizes = {k: size(p) for k, p in places().items() if p.is_dir()}
-    sizes["the rest of Kit"] = max(0, size(KIT) - sum(size(p) for p in places().values() if KIT in p.parents and p.is_dir()))
+    inside = {p for p in places().values() if KIT in p.parents and p.is_dir()}
+    sizes["the rest of Kit"] = max(0, size(KIT) - sum(size(p) for p in inside if not inside & set(p.parents)))      # one in another is counted there
     rows = (rows + [{"day": today(), "free": shutil.disk_usage(str(KIT)).free, "sizes": sizes}])[-KEEP:]
     DATA.parent.mkdir(parents=True, exist_ok=True)
     kit_save.text(DATA, json.dumps(rows) + "\n")

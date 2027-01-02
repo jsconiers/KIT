@@ -195,6 +195,16 @@ ORDER = [("problem", "Problem it solves"), ("context", "Context"), ("solution", 
          ("when", "When to use it, and when not"), ("risks", "Known risks")]
 
 
+def in_library(path):
+    """Where a file is in the library, from its root; "" when it isn't in it, or its name would break a table."""
+    root = kd.library_root()
+    try:
+        at = pathlib.Path(path).resolve().relative_to(pathlib.Path(root).resolve()).as_posix() if root else ""
+    except (OSError, ValueError):
+        return ""
+    return "" if "|" in at else at
+
+
 def render(card, appr, digest):
     src = pathlib.Path(card["source"]).name
     if appr and appr.get("verdict") == "approved":
@@ -204,9 +214,10 @@ def render(card, appr, digest):
                "off", "never approved": "no version is signed off"}.get((appr or {}).get("verdict"),
                                                                        "no sign-off record found")
         approved = f"NOT APPROVED ({why}); drawn with --force"
+    at = in_library(card["source"])
     out = [f"# Pattern: {card['name']}", "", "| Field | Value |", "|---|---|",
            f"| Drawn from | {src} ({card['kind']}" + (f", version {card['version']}" if card["version"] else "") + ") |",
-           f"| Approved | {approved} |", f"| Source SHA-256 | {digest} |",
+           f"| Approved | {approved} |", f"| Source SHA-256 | {digest} |", *([f"| Source file | {at} |"] if at else []),
            f"| Drawn | {today():%d-%b-%Y}, by kit-patterns |",
            f"| Tags | {', '.join(card['tags']) or 'none'} |", ""]
     for k, label in ORDER:
@@ -271,7 +282,7 @@ def read_cards():
             f = re.search(r"^\|\s*" + re.escape(name) + r"\s*\|\s*(.*?)\s*\|\s*$", text, re.M)
             return f.group(1) if f else ""
         out.append({"file": str(p), "name": m.group(1).strip(), "drawn_from": field("Drawn from"),
-                    "approved": field("Approved"), "sha256": field("Source SHA-256"), "drawn": field("Drawn"),
+                    "approved": field("Approved"), "sha256": field("Source SHA-256"), "at": field("Source file"), "drawn": field("Drawn"),
                     "tags": [t.strip() for t in field("Tags").split(",") if t.strip() and t.strip() != "none"],
                     "text": text})
     return out
@@ -327,7 +338,16 @@ def cmd_check(a):
         if not hits:
             findings.append((c, f"its source {name} isn't in the library any more"))
             continue
-        hits = [p for p in hits if sha256(p) == c["sha256"]]
+        was = root / c["at"] if c["at"] else None
+        if was and was.is_file():
+            hits = [was]                          # the file it was drawn from, and no copy of it elsewhere (1.10.2)
+        every, hits = hits, [p for p in hits if sha256(p) == c["sha256"]]
+        for proj in {dtx.project_of(p) for p in hits} - {None}:          # an older card doesn't say which: a later file of the name in its project stands
+            last = max((p for p in every if dtx.project_of(p) == proj), key=lambda p: p.stat().st_mtime)
+            if last not in hits:
+                hits = [p for p in hits if dtx.project_of(p) != proj]
+        if not any(dtx.project_of(p) for p in hits) and any(dtx.project_of(p) for p in every):
+            hits = []                             # only a copy outside every project is as it was
         if not hits:
             findings.append((c, f"its source {name} has changed since the card was drawn: draw it again"))
             continue

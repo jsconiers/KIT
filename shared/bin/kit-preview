@@ -59,6 +59,16 @@ def owner_only(path, text):
     os.chmod(path, 0o600)
 
 
+def closed_places():
+    """What kit-preread closes to a model that may read its own folder; a preview closes the same (1.10.2)."""
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("kit_preread", str(SHARED / "bin/kit-preread"))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("kit_preread", loader))
+    loader.exec_module(mod)
+    return mod.PRIVATE
+
+
 def cmd_prompt(a):
     mine = pathlib.Path(a.against).expanduser() if a.against else KIT / ".install/shared/morning" / PROMPTS[a.run]
     if not mine.exists() and not a.against:
@@ -94,8 +104,8 @@ def cmd_prompt(a):
             shutil.copy2(KIT / f, copy / f)
         for which, text in (("as it is", old_text), ("changed", new_text)):
             rc, answer = kit_claude.ask_claude(kp.ready(text, KIT, copy, owner), "preview", allowed=[f"Read({rule_path(copy)}/**)"],
-                                               deny=kit_claude.DENY + [f"Read({rule_path(KIT)}/**)", f"Read({rule_path(KIT.resolve())}/**)"], model=a.model,
-                                               timeout=900, cwd=copy, prompt_stdin=True)
+                                               deny=kit_claude.DENY + closed_places() + [f"Read({rule_path(KIT)}/**)", f"Read({rule_path(KIT.resolve())}/**)"],
+                                               model=a.model, timeout=900, cwd=copy, extra_args=("--setting-sources", "project,local"), prompt_stdin=True)
             if rc or not answer.strip():
                 print(f"kit-preview: the run with the prompt {which} didn't finish (" + (
                     "Kit's budget stopped it" if rc == 75 else "it ran out of time" if rc == 142 else f"exit {rc}") + "), so there's nothing to compare")
@@ -313,7 +323,10 @@ def cmd_brief(_a):
             continue
         if kp.days_left(t, today()) > 0:
             if not t.get("version"):                      # a version's own part comes after the brief (kit-preview version run)
-                big = compare(t)
+                try:
+                    big = compare(t)
+                except (OSError, shutil.Error, ValueError) as e:      # this one's day, not the other trials' (1.10.2)
+                    big = f"{today().isoformat()} couldn't be compared ({str(e)[:160]})"
                 said_new = said_new or big != t.get("left_out", "")
                 t["left_out"] = big
         else:

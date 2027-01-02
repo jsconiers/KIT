@@ -12,7 +12,9 @@ Shared by kit-diagram-diff and kit-diaglint.
 """
 import base64
 import html
+import posixpath
 import re
+import sys
 import urllib.parse
 import xml.etree.ElementTree as ET
 import zlib
@@ -93,12 +95,15 @@ def vsdx_pages(z):
             rel = p.find(VNS + "Rel")
             target = rels.get(rel.get(RNS + "id")) if rel is not None else None
             order.append((p.get("NameU") or p.get("Name") or f"Page-{i}",
-                          f"visio/pages/{target}" if target else f"visio/pages/page{i}.xml",
+                          posixpath.normpath(posixpath.join("/visio/pages", target)).lstrip("/") if target else f"visio/pages/page{i}.xml",   # or a full path (1.10.2)
                           p.find(VNS + "PageSheet")))
     else:
         members = sorted((n for n in names if re.match(r"visio/pages/page\d+\.xml$", n)),
                          key=lambda n: int(re.findall(r"\d+", n)[-1]))
         order = [(f"Page-{i}", n, None) for i, n in enumerate(members, 1)]
+    for name, member, _sheet in order:
+        if member not in names:
+            print(f"kit: the Visio file lists a page, {name}, that isn't in it ({member}), so it was left out", file=sys.stderr)
     return [o for o in order if o[1] in names]
 
 

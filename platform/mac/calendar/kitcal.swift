@@ -5,7 +5,7 @@
 // - Events with attendees are never changed or deleted, so kitcal can't notify anyone.
 //
 //   kitcal calendars
-//   kitcal events [--from DATE] [--to DATE] [--cal NAME ...]
+//   kitcal events [--from DATE] [--to DATE] [--cal NAME ...] [--details]
 //   kitcal free [--date DATE] [--from HH:MM] [--to HH:MM]
 //   kitcal add --title T (--start "DATE HH:MM" --end "DATE HH:MM" | --all-day --date DATE)
 //              [--cal NAME] [--location L] [--notes N] [--alert MINUTES]
@@ -13,6 +13,7 @@
 //   kitcal update --id ID [--title T] [--location L] [--notes N] [--cal NAME] [--span this|future]
 //   kitcal delete --id ID [--span this|future]
 //
+// --details adds each event's notes, the series its dates share, and for a date changed by itself the one it stands for.
 // DATE is YYYY-MM-DD, "today", or "tomorrow". Output is JSON. Config:
 // ~/Claude/Agents/kit/.install/calendar/config.json = {"default": "...", "exclude": ["..."]}
 import EventKit
@@ -153,6 +154,11 @@ func describe(_ e: EKEvent) -> [String: Any] {
         "attendees": e.attendees?.count ?? 0,
     ]
     if let l = e.location, !l.isEmpty { d["location"] = l }
+    if cmd == "events", flag("details") {
+        d["notes"] = e.notes ?? ""
+        d["series"] = e.calendarItemExternalIdentifier ?? ""
+        if e.isDetached, let was = e.occurrenceDate { d["moved_from"] = e.isAllDay ? dayFmt.string(from: was) : show(was) }
+    }
     return d
 }
 

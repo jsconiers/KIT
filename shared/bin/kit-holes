@@ -204,12 +204,7 @@ def documents(args):
             out.append(p.resolve())
             continue
         project = dtx.project_dir(a)
-        newest = {}
-        for d in dtx.drafts(project):
-            stem = re.sub(r"(?i)[\s_-]*v?\d+(?:\.\d+)*(?:[\s_-]*(?:draft|final))?$", "", d.stem).strip().lower()
-            if stem not in newest or d.stat().st_mtime > newest[stem].stat().st_mtime:
-                newest[stem] = d
-        out += sorted(newest.values())
+        out += sorted(dtx.newest_each(dtx.drafts(project)).values())
     if project is None and out:
         project = dtx.project_of(out[0])
     return out, project
@@ -275,15 +270,13 @@ def main(argv):
         print(json.dumps({"documents": {n: [{k: v for k, v in f.items() if k not in ("key", "words")} for f in r[0]]
                                         for n, r in results.items()}, "total": total}, indent=2))
     else:
-        text = report(results)
-        print(text, end="")
-        if a.write:
-            if not project:
-                print(f"{PROG}: no project to save the report in (give the project, or files inside one)",
-                      file=sys.stderr)
-            else:
-                out = dtx.save_report(project, files[0].stem if len(files) == 1 else project.name, "holes", text)
-                print(f"Saved: {out}")
+        print(report(results), end="")
+    if a.write:
+        if not project:
+            print(f"{PROG}: no project to save the report in (give the project, or files inside one)", file=sys.stderr)
+        else:
+            out = dtx.save_report(project, files[0].stem if len(files) == 1 else project.name, "holes", report(results))
+            print(f"Saved: {out}", file=sys.stderr if a.json else sys.stdout)
     return 1 if total else 0
 
 

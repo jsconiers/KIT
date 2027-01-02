@@ -36,3 +36,6 @@ days back, the morning brief says what happened while he was away (`kit-timeoff 
 he handed off that was closed, and what's still his (to-dos that slipped or come due, commitments and meeting actions
 to confirm, handoffs to check in on), with what was settled left out; the pack is briefs/back-END.md. Drafts only:
 Kit never sends them or sets anything in Outlook. Work content.
+
+**A timesheet, before it's handed in (1.10.2).** `kit-timeoff timesheet FILE --off DAY` lists overlaps and hours on approved time off. It changes nothing: each
+correction is his to make, and a calendar's leave isn't an approval.

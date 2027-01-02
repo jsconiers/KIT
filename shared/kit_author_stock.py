@@ -281,6 +281,9 @@ def cmd_order(argv):
             raise Fail(f"{o['id']} is cancelled: enter it again if it's on after all")
         if not o["paid"]:
             raise Fail(f"{o['id']} isn't marked paid: kit-author order {o['id']} paid, first")
+        have = _left(d, o["book"])["left"]
+        if have < o["n"]:                                  # said, not refused: copies may not be written down yet (1.10.2)
+            print(f"You had {max(have, 0)} of {o['book']} on hand for an order of {o['n']}: if more came, add them with kit-author copies.")
         _move(d, o["book"], "sold" if o["price"] else "mailed", o["n"], got=round(o["n"] * o["price"], 2) if o["price"] else 0.0,
               note=f"order {o['id']}")
         o.update(state="shipped", shipped=today().isoformat(), tracking=tracking)

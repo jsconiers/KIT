@@ -3,6 +3,7 @@ looks, and the one way it runs another command. kit-textback was one file of 1,5
 
   kit_textin       reading texts in: whose conversation, which texts are for Kit, each one once
   kit_textrules    what a text asks for, and the codes a change waits for
+  kit_textwords    a command's own words, read into what was asked: no file, no clock, no Kit (1.10.2)
   kit_textdo       doing it
   kit_textout      sending the reply, and sending it again; the phone itself is the last step there, and a test puts a stand-in in its place
 

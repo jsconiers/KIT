@@ -34,6 +34,7 @@ WHY = [
 ]
 RULES = (".claude/settings.json", IN + ".install/manifest.json")      # lists of rules, which mean the same in any order
 CONFIG = IN + ".install/shared/morning/config"
+EXAMPLE_NAME = b'OWNER_NAME="Alex"'                    # what the settings' example called everybody before 1.10.2
 DATES = re.compile(rb"\d{4}-\d\d-\d\d(?:[T ]\d\d:\d\d(?::\d\d)?)?|\d\d-[A-Z][a-z]{2}-\d{4}")
 
 
@@ -62,12 +63,13 @@ def _any_order(d):
 
 def _yours(f, a, b):
     """Why an update left a file as it did, by what the two hold, or None. The settings are yours, so one that's new isn't written into them: it
-    goes by its default until you set it. That holds only when what's there is the fresh file with some new lines not in it."""
+    goes by its default until you set it, and so does the name the example gave before 1.10.2 (the installer says to set your own). That holds
+    only when what's there is the fresh file with some new lines not in it."""
     if not (isinstance(a, tuple) and isinstance(b, tuple)):
         return None
     if f == CONFIG:
-        fresh = iter(a[1].splitlines())
-        return "a new setting isn't written into yours" if a[0] == b[0] and all(line in fresh for line in b[1].splitlines()) else None
+        fresh, mine = iter(a[1].splitlines()), b[1].splitlines()
+        return "a new setting isn't written into yours" if a[0] == b[0] and all(line in fresh for line in mine if line != EXAMPLE_NAME) else None
     return "a script in platform/ that an update marks as a program" if f.startswith(IN + ".install/platform/") and a[1] == b[1] and a[1][:2] == b"#!" else None
 
 

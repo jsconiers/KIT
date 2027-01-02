@@ -288,7 +288,12 @@ def cmd_resume(argv, load, save):
     if not name:
         print("\n".join(f"  {r['name']}, {kd.fmt(dt.datetime.fromisoformat(r['on']).date())}" for r in rows) or "No call was cut off.")
         return 0
-    r = next((r for r in rows if _sound(r["name"]) == _sound(name)), None) or next((r for r in rows if _sound(r["name"]).split()[:1] == [_sound(name)]), None)
+    r = next((r for r in rows if _sound(r["name"]) == _sound(name)), None)
+    if not r:
+        fit = [r for r in rows if _sound(r["name"]).split()[:1] == [_sound(name)]]
+        if len({_sound(r["name"]) for r in fit}) > 1:             # two Anns: the older one's was finished (1.10.2)
+            raise desk.Fail(f"{name} could be {' or '.join(dict.fromkeys(r['name'] for r in fit))}: say which. Nothing was changed")
+        r = fit[0] if fit else None
     if not r:
         raise desk.Fail(f"no call with {name} was cut off (kit-touch resume lists them)")
     if done:

@@ -27,6 +27,7 @@ import math
 import os
 import pathlib
 import re
+import sys
 import kit_day
 import kit_ledger
 import kit_save
@@ -258,19 +259,60 @@ def hold(text, source="", cfg=None, at=None):
     return True
 
 
-def held():
-    out = []
+ASIDE = HELD.with_name(HELD.name + ".unreadable")      # lines of it that don't read, kept as they were (1.10.2)
+
+
+def _lines():
+    """([the held texts], [the lines that aren't one, as bytes]). OSError when the file is there and can't be opened."""
+    out, bad = [], []
     try:
-        for line in HELD.read_text(encoding="utf-8").splitlines():
-            try:
-                rec = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(rec, dict) and rec.get("text"):
-                out.append(rec)
-    except OSError:
-        pass
+        raw = HELD.read_bytes()
+    except FileNotFoundError:
+        return out, bad
+    for line in raw.split(b"\n"):
+        try:
+            rec = json.loads(line.decode("utf-8")) if line.strip() else None
+        except ValueError:
+            rec = False
+        if isinstance(rec, dict) and rec.get("text"):
+            out.append(rec)
+        elif rec is not None or line.strip():
+            bad.append(line)
+    return out, bad
+
+
+def _say(why):
+    import kit_read
+    print(f"kit-restday: {why}", file=sys.stderr)
+    with contextlib.suppress(Exception):                 # kit doctor's list; a reader that may write nothing still says it
+        kit_read.note_path(ASIDE if ASIDE.exists() else HELD, why, "kit-restday", KIT)
+
+
+def held():
+    """The texts held. What can't be read is said, never passed over, and set_aside() keeps it."""
+    try:
+        out, bad = _lines()
+    except OSError as e:
+        _say(f"the texts held for you can't be read ({e.strerror or type(e).__name__}), so none goes until they can: {HELD}")
+        return []
+    if bad:
+        _say(f"{len(bad)} of the texts held for you can't be read: the file is damaged there. What's left of them is kept beside it: {HELD}")
     return out
+
+
+def set_aside():
+    """Move the lines that don't read to a file of their own, before the held texts are written again or sent. How many."""
+    with _one_at_a_time():
+        try:
+            out, bad = _lines()
+        except OSError:
+            return 0
+        if bad:
+            was = ASIDE.read_bytes() if ASIDE.exists() else b""
+            kit_save.data(ASIDE, was + b"\n".join(bad) + b"\n", 0o600)
+            kit_save.text(HELD, "".join(json.dumps(r) + "\n" for r in out), 0o600)
+            _say(f"{len(bad)} of the texts held for you couldn't be read, so {'it was' if len(bad) == 1 else 'they were'} never sent. What's left is in {ASIDE}")
+    return len(bad)
 
 
 def _label(recs):
@@ -374,7 +416,9 @@ def combined(recs, limit=1500):
 def maybe(recs):
     """Mark what may have gone (Messages never answered), so its next try says you may have it already (1.10.1)."""
     sent = collections.Counter(json.dumps(r, sort_keys=True) for r in recs)
+    set_aside()
     with _one_at_a_time():
+        _lines()                                     # one that can't be opened stops here, and isn't written over
         rows = held()
         for r in rows:
             k = json.dumps(r, sort_keys=True)
@@ -392,8 +436,10 @@ def clear(recs):
             f.write(json.dumps({"released": now().isoformat(timespec="seconds"), "held": r.get("held"),
                                 "source": r.get("source")}) + "\n")
     sent = collections.Counter(json.dumps(r, sort_keys=True) for r in recs)
+    set_aside()
     with _one_at_a_time():
         keep = []
+        _lines()
         for r in held():
             k = json.dumps(r, sort_keys=True)
             if sent[k]:                      # one held line for each one sent (1.9.13): its twin on the next page still goes

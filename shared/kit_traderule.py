@@ -407,11 +407,8 @@ def cmd(ti, argv):
     kit_undo.none("it only reads")
     argv = list(argv)
     as_json, by_close, every = desk.flag(argv, "--json"), desk.flag(argv, "--by-close"), desk.flag(argv, "--stopped")
-    a, b = tr._span(argv)
+    a, b = tr.span_days(argv)
     usage = 'kit-tradeinsights rule [N | "RULE" [+ N | "RULE"]] [--days 90 | --month YYYY-MM | --from D --to D] [--by-close] [--stopped] [--json]'
-    days_opt = desk.opt(argv, "--days")
-    if days_opt:
-        a = b - dt.timedelta(days=int(desk.number(days_opt, "--days", 5, 730, True)))
     if any(x.startswith("--") for x in argv):
         raise desk.Fail(usage)
     mine = listed(ti)

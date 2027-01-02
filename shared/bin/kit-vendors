@@ -46,6 +46,11 @@
                                      two options, one supplier (1.9.7): the options in a design or a paper (headings or a table
                                      column that start with Option, Alternative, Approach, Candidate, Scenario) that rest on
                                      the same supplier, by the product names Kit knows and the ones you give
+  kit-vendors support --contract FILE | --hours N --per month|quarter|half|year|term --from DAY [--to DAY]
+                      --reports FILE|FOLDER...
+                                     support hours you're owed (1.10.2): the hours the contract includes in each period beside
+                                     the supplier's dated service reports, and what's left. A report with no clear date or no
+                                     clear total is named, not dropped and not counted. Nothing is kept
   kit-vendors exits [list] [--json] | add VENDOR [--platform P] [--contract-end DATE] [--data-out TEXT]
                      [--switching-cost TEXT] [--reviewed DATE] [--owner ROLE] | set VENDOR [the same] |
                      reviewed VENDOR [--date DATE] | remove VENDOR | due [--days 91] [--json] | brief
@@ -910,6 +915,10 @@ def main(argv):
         import kit_archmore
         import kit_desk
         return kit_desk.call(PROG, kit_archmore.cmd_rests_on, argv[1:])
+    if argv[:1] == ["support"]:               # 1.10.2: the hours a contract includes, beside the service reports
+        import kit_desk
+        import kit_supporthours
+        return kit_desk.call(PROG, kit_supporthours.cmd_support, argv[1:])
     if not argv:
         argv = ["list"]
     if argv[0] not in handlers:

@@ -116,10 +116,13 @@ class NoCalendar(Exception):
     """The calendar wasn't read, which isn't an empty one (1.9.3)."""
 
 
-def load_events(args, strict=False):
-    """The events. With STRICT, a calendar that couldn't be read is NoCalendar and why, never no events."""
+def load_events(args):
+    """The events. A calendar that couldn't be read is NoCalendar and why, never no events (every way of asking, from 1.10.2)."""
     if args.json:
-        raw = sys.stdin.read() if args.json == "-" else kd.read(args.json)
+        try:
+            raw = sys.stdin.read() if args.json == "-" else pathlib.Path(args.json).expanduser().read_text(encoding="utf-8-sig", errors="kit-older")
+        except OSError as e:
+            raise NoCalendar(f"{args.json} can't be read ({e.strerror or type(e).__name__})") from None
     else:
         m = re.search(r'^CALENDAR_JSON_CMD="([^"]*)"', kd.read(kd.CONFIG), re.M)
         if not m or not m.group(1).strip():
@@ -128,23 +131,21 @@ def load_events(args, strict=False):
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
             raw = r.stdout
-            if strict and (r.returncode or not raw.strip()):
+            if r.returncode or not raw.strip():
                 raise NoCalendar(f"the calendar command stopped (exit {r.returncode})" if r.returncode else "the calendar command gave nothing")
         except (OSError, subprocess.TimeoutExpired) as e:
-            if strict:
-                raise NoCalendar(f"the calendar command failed ({type(e).__name__})") from None
-            sys.exit(f"kit-meetprep: the calendar command failed: {e}")
+            raise NoCalendar(f"the calendar command failed ({type(e).__name__})") from None
+    if not raw.strip():
+        raise NoCalendar("the calendar it was given is empty")
     try:
-        events = json.loads(raw or "[]")
+        events = json.loads(raw)
     except ValueError:
-        if strict:
-            raise NoCalendar("the calendar's answer wasn't JSON") from None
-        sys.exit("kit-meetprep: the calendar output wasn't JSON")
-    if strict and not (isinstance(events, list) and all(isinstance(e, dict) for e in events)):
+        raise NoCalendar("the calendar's answer wasn't JSON") from None
+    if not (isinstance(events, list) and all(isinstance(e, dict) for e in events)):
         raise NoCalendar("the calendar's answer isn't a list of events")
     out = []
-    for e in events if isinstance(events, list) else []:
-        got = kit_occur.ends(e) if isinstance(e, dict) else None                          # one written in UTC was read as here (1.9.13); one with no end to go by was passed over (1.10)
+    for e in events:
+        got = kit_occur.ends(e)                                                           # one written in UTC was read as here (1.9.13); one with no end to go by was passed over (1.10)
         if got:
             out.append(dict(e, start=got[0], end=got[1], no_end=not got[2]))
     return out
@@ -191,6 +192,16 @@ def calendar_events(days):
         out.append(dict(e, start=got[0], end=got[1], no_end=not got[2]))
     return out, (f"{odd} of the calendar's {len(evs)} entries couldn't be read, so a meeting may be missing here" if odd else
                  "from your calendar (kitcal), read only")
+
+
+def events_from(args, days):
+    """(events, note) from --json or the config's command, else from kitcal; NoCalendar when it wasn't read (1.10.2)."""
+    if args.json or args.from_config:
+        return load_events(args), ""
+    events, note = calendar_events(days)
+    if not events and note and not note.startswith("from your"):
+        raise NoCalendar(note)
+    return events, note
 
 
 def match_project(title):
@@ -807,9 +818,7 @@ def cmd_quorum(args):
         note = ""
     else:
         try:
-            events, note = (load_events(args, True), "") if args.json or args.from_config else calendar_events(days)
-            if not events and note and not note.startswith("from your"):
-                raise NoCalendar(note)
+            events, note = events_from(args, days)
         except NoCalendar as e:
             if args.json_out:
                 print(json.dumps({"days": days, "checked": False, "note": str(e), "meetings": []}, indent=2))
@@ -831,9 +840,9 @@ def cmd_quorum(args):
             found.append((e, name))
     same_day = {}
     for e in events:                     # the whole day's, one already over among them
-        for m in meetings:
-            if m.lower() in str(e.get("subject") or e.get("title") or "").lower() and not e.get("all_day"):
-                same_day.setdefault((e["start"].date(), m), set()).add((e["start"], str(e.get("subject") or e.get("title")).lower(), str(e.get("end"))))
+        hit = [m for m in meetings if m.lower() in str(e.get("subject") or e.get("title") or "").lower()]
+        if hit and not e.get("all_day"):             # under the one it's taken for above: "Board review" isn't a second "Board" (1.10.2)
+            same_day.setdefault((e["start"].date(), max(hit, key=len)), set()).add((e["start"], str(e.get("subject") or e.get("title")).lower(), str(e.get("end"))))
     for e, name in found:
         then = same_day.get((e["start"].date(), name), ())
         recs.append(quorum(e, name, meetings[name], roles, said, len(then) < 2, sum(s == e["start"] for s, _t, _e in then) < 2))
@@ -926,23 +935,33 @@ def main(argv):
         return cmd_quorum(args)
     if args.board:
         weeks = max(1, min(args.weeks, 52))
-        if args.json or args.from_config:
-            events, note = load_events(args), ""
-        else:
-            events, note = calendar_events(weeks * 7)
+        try:
+            events, note, unread = (*events_from(args, weeks * 7), "")
+        except NoCalendar as e:                      # the dates you wrote down still stand; the calendar's are missing, and that's said
+            events, note, unread = [], "", str(e)
         boards, rows = board_calendar(events, weeks)
         if args.json_out:
             print(json.dumps({"boards": [{k: str(v) for k, v in b.items()} for b in boards],
                               "drafts": [dict(r, ready_by=str(r["ready_by"]), board=r["board"] and str(r["board"])) for r in rows]}, indent=1))
         else:
             print(render_board(boards, rows, weeks, note), end="")
-        return 0
+        if unread:
+            print(f"kit-meetprep: the calendar wasn't read, so a board meeting on it is missing here: {unread}", file=sys.stderr)
+        return 1 if unread else 0
     if args.reviews:
         days = max(1, min(args.days, 60))
-        if args.json or args.from_config:
-            events, note = load_events(args), ""
-        else:
-            events, note = calendar_events(days)
+        try:
+            events, note = events_from(args, days)
+        except NoCalendar as e:
+            if args.json_out:
+                print(json.dumps({"days": days, "checked": False, "note": str(e), "reviews": []}, indent=2))
+            elif args.brief:
+                if "isn't installed" not in str(e):  # a computer with no calendar for Kit has nothing to say each morning
+                    print(f"[work] Reviews coming up that aren't ready\n- [work] Not checked: {e}")
+                return 0
+            else:
+                print(f"kit-meetprep: the reviews weren't checked: {e}", file=sys.stderr)
+            return 1
         recs = reviews(events, days)
         if args.json_out:
             print(json.dumps({"days": days, "note": note, "reviews": recs}, indent=2))
@@ -961,7 +980,12 @@ def main(argv):
         ap.error("give --json FILE, --json -, --from-config, or --today")
     t0 = kd.now()
     t1 = t0 + dt.timedelta(minutes=args.minutes)
-    soon = [e for e in load_events(args) if wanted(e) and t0 <= e["start"] <= t1]
+    try:
+        events = load_events(args)
+    except NoCalendar as e:
+        print(f"kit-meetprep: no meeting was prepared for: {e}", file=sys.stderr)
+        return 1
+    soon = [e for e in events if wanted(e) and t0 <= e["start"] <= t1]
     made = 0
     for e in soon:
         path = OUT / f"{e['start']:%Y-%m-%d-%H%M}-{kd.slug(e.get('subject'))}.md"

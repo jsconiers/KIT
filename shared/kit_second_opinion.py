@@ -430,7 +430,8 @@ def parse_answer(text):
     lines = (text or "").splitlines()
     found = []
     for i, ln in enumerate(lines[:-1]):
-        if not ln.strip().startswith("|") or not re.match(r"^\s*\|?[\s:|-]+\|[\s:|-]*$", lines[i + 1]):
+        bars = ln.strip().startswith("|")                     # a table may leave off its outer bars (1.10.2)
+        if "|" not in ln or "-" not in lines[i + 1] or not re.match(r"^\s*\|?[\s:|-]+\|[\s:|-]*$", lines[i + 1]):
             continue
         cols = [re.sub(r"[*_`]+", "", c).strip().lower() for c in split_row(ln)]
         fi = _col(cols, r"finding|issue|problem|concern|observation")
@@ -440,7 +441,7 @@ def parse_answer(text):
         li = _col(cols, r"location|section|where|heading", {fi, ri})
         xi = _col(cols, r"fix|recommend|suggest|mitigat|action|change", {fi, ri, li})
         for row in lines[i + 2:]:
-            if not row.strip().startswith("|"):
+            if not (row.strip().startswith("|") if bars else "|" in row):
                 break
             cells = split_row(row)
 
@@ -677,7 +678,7 @@ def run(proj, draft, profile=None, data_class=None, ia=None, via="kit-second-opi
         fb = billing_fallback(p, choice, kit)
         if fb is None:
             raise Failed(f"{choice['provider_name']} refused for billing (no credit, or a quota or limit reached): "
-                         f"{kd.clip(str(e), 200)}") from None
+                         f"{kd.clip(str(e), 200)}" + no_fallback(p, choice)) from None
         meta.update({"profile": fb["profile"], "provider_name": fb["provider_name"], "kind": "manual",
                      "model": fb["model"], "fallback_from": choice["profile"]})
         p["choice"] = fb
@@ -729,6 +730,15 @@ def billing_fallback(p, choice, kit=None):
         return None
     fb = choice_for(cfg, name, p["choice"]["data_class"])
     return fb
+
+
+def no_fallback(p, choice):
+    """Why the billing fallback that's set wasn't used, as the end of a message, or "" when none is set."""
+    name = choice.get("billing_fallback")
+    if not name:
+        return ""
+    why = refusal(p["cfg"], name, p["choice"]["data_class"]) or "it isn't a profile you paste into a site yourself"
+    return f". No prompt file was written for {name} instead: {why}"
 
 
 def offer(draft, proj=None, profile=None, data_class=None, kit=None):

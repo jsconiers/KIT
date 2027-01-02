@@ -23,15 +23,27 @@ os.environ["TRADINGAGENTS_LLM_PROVIDER"] = "anthropic"
 os.environ["TRADINGAGENTS_DEEP_THINK_LLM"] = DEEP
 os.environ["TRADINGAGENTS_QUICK_THINK_LLM"] = QUICK
 
-from tradingagents.default_config import DEFAULT_CONFIG  # noqa: E402
-from tradingagents.graph.trading_graph import TradingAgentsGraph  # noqa: E402
-import kit_logs
+# Kit's own parts are in shared/, one folder up. Last on the path, so nothing of TradingAgents' is found there instead of its own. Until
+# 1.10.2 kit_logs was asked for before this, and every run stopped here.
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent))
+import kit_logs  # noqa: E402
 
 
 def notify(message):
-    message = message.replace('"', "'")
-    subprocess.run(["/usr/bin/osascript", "-e",
-                    f'display notification "{message}" with title "Kit research"'])
+    """A notification on this Mac. The words go in as an argument, so a backslash or a quote in them is only text (1.10.2)."""
+    try:
+        subprocess.run([os.environ.get("KIT_RESEARCH_OSASCRIPT") or "/usr/bin/osascript", "-e", "on run argv", "-e",
+                        'display notification (item 1 of argv) with title "Kit research"', "-e", "end run", message], timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"No notification: {type(e).__name__}", file=sys.stderr)
+
+
+try:
+    from tradingagents.default_config import DEFAULT_CONFIG  # noqa: E402
+    from tradingagents.graph.trading_graph import TradingAgentsGraph  # noqa: E402
+except Exception as e:  # noqa: BLE001 - a run that can't begin says so, as one that fails later does
+    notify(f"{ticker} research couldn't start: {str(e)[:80]}")
+    raise
 
 
 def section(title, body):
@@ -55,7 +67,6 @@ risk = state.get("risk_debate_state") or {}
 # The report is built from news, filings, and market data on the web: outside text, so its first line marks it
 # untrusted for any agent that reads it later (kit_untrusted.header).
 try:
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
     import kit_untrusted
     mark = kit_untrusted.header(f"TradingAgents research on {ticker}: news, filings, and market data", "research")
 except Exception:  # noqa: BLE001

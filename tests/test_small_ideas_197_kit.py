@@ -168,7 +168,7 @@ check(rc == 1 and f"The last good backup: {made:%d-%b-%Y %H:%M}." in out and "er
 check(out.index("errands:") < out.index("feedback:") and "private words" not in out and "new.md" not in out and "2 records in 2 desks the backup hasn't got yet" in out, "the oldest first; counts, never contents or file names", out)
 put(kit / ".install/logs/backup-status.json", {"newest": "kit-backup-x.tar.gz", "made": (dt.datetime.now() + dt.timedelta(seconds=5)).isoformat(timespec="seconds"), "ok": True})
 rc, out, err = run(home, "kit-backup", "behind")
-check(rc == 0 and "the backup has everything" in out, "right after a good backup, nothing is behind", out + err)
+check(rc == 0 and "nothing has changed since" in out, "right after a good backup, nothing is behind", out + err)
 put(kit / ".install/logs/backup-status.json", {"newest": "x", "made": made.isoformat(timespec="seconds"), "ok": False})
 check("none that checked out" in run(home, "kit-backup", "behind")[1], "a backup that failed its check isn't the last good one")
 

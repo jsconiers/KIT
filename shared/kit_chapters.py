@@ -74,7 +74,7 @@ def _bare(text):
 
 
 def _word(path):
-    """[(paragraph's text, [italic words], [the notes it points to], its heading's level or None)], and {note: its text}, which kit_doctext leaves out."""
+    """[(paragraph's text, [italic words], [the notes it points to], its heading's level or None, whether it's in a table)], and {note: its text}, which kit_doctext leaves out."""
     W, out, notes = doc.W, [], {}
     with zipfile.ZipFile(path) as z:
         styles = doc._styles(z)
@@ -84,7 +84,9 @@ def _word(path):
                     text = " ".join(t for t in (doc._ptext(p) for p in x.iter(W + "p")) if t)
                     if text and x.get(W + "type") in (None, "normal"):
                         notes[kind, x.get(W + "id")] = text
-        for p in doc._part(z, "word/document.xml").iter(W + "p"):
+        page = doc._part(z, "word/document.xml")
+        boxed = {p for t in page.iter(W + "tbl") for p in t.iter(W + "p")}
+        for p in page.iter(W + "p"):
             runs = []
             for r in p.iter(W + "r"):
                 look, said = r.find(W + "rPr"), "".join(t.text or "" for t in r.iter(W + "t"))
@@ -97,7 +99,7 @@ def _word(path):
             text = doc._ptext(p)
             out.append((text, [t.strip(" .,;:!?") for on, t in runs if on and t.strip() and len(t.split()) <= 6],
                         [(k, x.get(W + "id")) for k in ("footnote", "endnote") for x in p.iter(W + k + "Reference")],
-                        doc._heading_level(doc._pstyle(p, styles), text)))
+                        doc._heading_level(doc._pstyle(p, styles), text), p in boxed))
     return out, notes
 
 
@@ -112,21 +114,21 @@ def read(path):
         if p.suffix.lower() == ".docx":
             extra, notes = _word(p)
             at = {}
-            for text, marked, refs, _level in extra:
-                at.setdefault(text, []).append((marked, refs))
+            for text, marked, refs, _level, boxed in extra:      # a table's cell and a paragraph with the same words are two (1.10.2)
+                at.setdefault((boxed, text), []).append((marked, refs))
             for b in doc.blocks(p):
-                marked, refs = at[b.text].pop(0) if at.get(b.text) else ([], [])
+                mine = at.get((b.kind == "row", b.text), at.get((b.kind != "row", b.text)))
+                marked, refs = mine.pop(0) if mine else ([], [])
                 plain = b.kind == "para" and is_chapter(b.text)
                 rows.append(("heading" if plain else b.kind, b.text, 1 if plain else b.level, marked))
                 rows += [("note", notes.pop(r), None, []) for r in refs if r in notes]
             return _gather(rows)
         notes, used = {}, set()
-        for b in doc._text(p.read_text(encoding="utf-8-sig", errors="replace")):
+        text = re.sub(r"(?m)^(?=[ \t]*\[\^[^\]\s]+\]:)", "\n", p.read_text(encoding="utf-8-sig", errors="replace"))     # a note begins a line (1.10.2): one can quote another's mark
+        for b in doc._text(text):
             m = NOTE.match(b.text) if b.kind != "heading" else None
-            if m:                                          # a note to a line, each with its own number
-                for part in re.split(r"\s(?=\[\^[^\]\s]+\]:)", b.text):
-                    k = NOTE.match(part)
-                    notes[k.group(1)] = _bare(k.group(2))
+            if m:
+                notes[m.group(1)] = _bare(m.group(2))
             else:
                 plain = b.kind == "para" and is_chapter(b.text)
                 rows.append(("heading" if plain else b.kind, b.text, 1 if plain else b.level, []))

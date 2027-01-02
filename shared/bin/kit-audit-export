@@ -527,8 +527,8 @@ def main(argv):
             m = re.match(r"`([^`]+)`", val)
             if m:
                 mp = pathlib.Path(os.path.expanduser(m.group(1)))
-                if not mp.is_absolute() and kc.library_root(KIT):
-                    mp = kc.library_root(KIT) / mp
+                if not mp.is_absolute():
+                    mp = (kc.library_root(KIT) or KIT) / mp
         if not mp or not mp.is_file():
             sys.exit("kit-audit-export: no control map: give --controls MAP or set Control map in compliance.md")
         cmap = load_control_map(mp)
@@ -560,10 +560,17 @@ def main(argv):
         for n in notes:
             print("  " + n)
         if a.zip:
-            with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
-                for p in sorted(pack.rglob("*")):
-                    if p.is_file():
-                        zf.write(p, p.relative_to(pack.parent).as_posix())
+            try:
+                with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+                    for p in sorted(pack.rglob("*")):
+                        if p.is_file():
+                            zf.write(p, p.relative_to(pack.parent).as_posix())
+            except OSError as ex:                          # the pack is whole; a part of a zip isn't (1.10.2)
+                try:
+                    z.unlink()
+                except OSError:
+                    pass
+                sys.exit(f"kit-audit-export: the pack is made, but its zip isn't ({ex.strerror or ex}); zip the folder yourself, or run it again with another --out")
             print(f"kit-audit-export: {z}")
     finally:
         os.umask(old)

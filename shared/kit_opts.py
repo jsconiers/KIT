@@ -283,6 +283,13 @@ def ready(argv=None):
             sys.exit("Kit is read-only here (KIT_READ_ONLY), and the part that holds it to that is missing, so nothing was run")
     else:
         kit_door.shut()
+    try:                                      # on a screen its help is too wide for, the help is laid out to fit (kit_width; 1.10.2)
+        main = sys.modules.get("__main__")
+        if sys.stdout.isatty() and getattr(main, "__doc__", None):
+            import kit_width
+            main.__doc__ = kit_width.usage(main.__doc__)
+    except (ImportError, AttributeError, ValueError, OSError):
+        pass
     if len(a) == 2 and a[1] == "help":
         a[1] = "--help"
         return

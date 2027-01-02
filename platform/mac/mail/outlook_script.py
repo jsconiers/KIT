@@ -94,17 +94,24 @@ on listOf(xs)
   set AppleScript's text item delimiters to ""
   return t
 end listOf
+on failedRow(nm, acctText, whyText)
+  return "#failed" & character id 31 & my clean(nm) & character id 31 & acctText & character id 31 & my clean(whyText) & character id 30
+end failedRow
 on foldersOf(acct, which)
   set out to {}
   tell application id "com.microsoft.Outlook"
     if which is "inbox" or which is "all" then
       try
         set end of out to inbox of acct
+      on error whyText number errNum
+        if errNum is not -1728 then error whyText number errNum
       end try
     end if
     if which is "sent" or which is "all" then
       try
         set end of out to sent items of acct
+      on error whyText number errNum
+        if errNum is not -1728 then error whyText number errNum
       end try
     end if
   end tell
@@ -115,12 +122,18 @@ on allAccounts()
     set accts to {}
     try
       set accts to accts & (every exchange account)
+    on error whyText number errNum
+      if errNum is -1712 then error whyText number errNum
     end try
     try
       set accts to accts & (every imap account)
+    on error whyText number errNum
+      if errNum is -1712 then error whyText number errNum
     end try
     try
       set accts to accts & (every pop account)
+    on error whyText number errNum
+      if errNum is -1712 then error whyText number errNum
     end try
     return accts
   end tell
@@ -200,7 +213,8 @@ end newest
 
 def script_list(folder, hours=None, unread=False, limit=50, words=None, timefield="time received"):
     """Messages in each account's inbox, sent items, or both (FOLDER: inbox, sent, all) since HOURS ago. Each record:
-    id, account (name and address), from, to, subject, time, read, flag."""
+    id, account (name and address), from, to, subject, time, read, flag. A folder Outlook couldn't list is a "#failed" record
+    (its account, and why), never an empty folder (1.10.2)."""
     cond = f"{timefield} > cutoff" if hours else ""
     words = [words] if isinstance(words, str) else list(words or [])      # several: any of them, in one question (1.10.1)
     word = " or ".join(f"subject contains {q(w)}" for w in words)
@@ -212,20 +226,33 @@ def script_list(folder, hours=None, unread=False, limit=50, words=None, timefiel
 -- kitmail: list {folder}
 set cutoff to (current date) - ({int(hours or 0)} * hours)
 set out to ""
-set n to 0
 tell application id "com.microsoft.Outlook"
   with timeout of 120 seconds
     repeat with a in my allAccounts()
-      repeat with f in my foldersOf(a, "{folder}")
+      set acctText to ""
+      try
+        set acctText to (my clean(name of a)) & character id 29
+        set acctText to acctText & my clean(email address of a)
+      end try
+      set theFolders to {{}}
+      try
+        set theFolders to my foldersOf(a, "{folder}")
+      on error whyText
+        set out to out & my failedRow("", acctText, whyText)
+      end try
+      repeat with f in theFolders
+        set n to 0
         set ms to {"my newest(f, cutoff)" if quick else "missing value"}
         if ms is missing value then
           set ms to {{}}
           try
             set ms to {fetch}
+          on error whyText
+            set out to out & my failedRow("", acctText, whyText)
           end try
         end if
         repeat with m in ms
-          if n >= {int(limit) * 4} then exit repeat
+          if n >= {int(limit) * 2} then exit repeat
           set isRead to true
           try
             set isRead to is read of m
@@ -397,7 +424,8 @@ def script_calendar(day_from, day_to, ex=()):
     window, "#series", its id, its start and end, and how it recurs (its iCalendar data, else Outlook's recurrence
     record and the series' time zone), so only the series with a meeting in the window are read in full
     (script_series). Calendars on the exclusion list are never read. (Variable names stay clear of AppleScript's own
-    words: "st" is an ordinal suffix to it, as in 1st, and stopped 1.8.33's calendar from compiling.)"""
+    words: "st" is an ordinal suffix to it, as in 1st, and stopped 1.8.33's calendar from compiling.) A calendar Outlook
+    couldn't read is a "#failed" record (its name, its account, and why), never an empty one (1.10.2)."""
     return HELPERS + EVRECORD + f"""
 -- kitmail: calendar
 set d0 to current date
@@ -432,6 +460,8 @@ tell application id "com.microsoft.Outlook"
         set evs to {{}}
         try
           set evs to (calendar events of c whose start time < b and end time > a)
+        on error whyText
+          set out to out & my failedRow(cn, ac, whyText)
         end try
         repeat with e in evs
           set out to out & my evRecord(e, "window", cn, ac)
@@ -441,6 +471,8 @@ tell application id "com.microsoft.Outlook"
         try
           set ids to id of (calendar events of c whose is recurring is true and start time < a)
           set got to true
+        on error whyText
+          set out to out & my failedRow(cn, ac, whyText)
         end try
         if got then
           set ics to {{}}
@@ -513,6 +545,8 @@ tell application id "com.microsoft.Outlook"
         if not my isExcluded(cn, ac, exList) then
           set out to out & my evRecord(e, "series", cn, ac)
         end if
+      on error whyText
+        set out to out & my failedRow("a recurring series", "", whyText)
       end try
     end repeat
   end timeout

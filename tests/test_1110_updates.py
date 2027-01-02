@@ -415,7 +415,9 @@ for what, fresh, had, bad in (("in another order", ["a", "b"], ["b", "a"], []), 
     put(O / ".claude/settings.json", json.dumps({"permissions": {"ask": fresh}})), put(S_ / ".claude/settings.json", json.dumps({"permissions": {"ask": had}}))
     ok(two.differences("upgraded", O, S_)[0] == bad, f"the same rules {what}: " + ("no difference" if not bad else "a difference"), two.differences("upgraded", O, S_))
 put(S_ / ".claude/settings.json", json.dumps({"permissions": {"ask": ["a", "b"]}}))
-for what, fresh, had, bad in (("a new setting left out of yours", "A=1\n# new\nB=2\n", "A=1\n", []), ("a setting that changed", "A=1\nB=2\n", "A=3\n", [CONF + " differs"]), ("one lost", "A=1\n", "A=1\nB=2\n", [CONF + " differs"])):
+for what, fresh, had, bad in (("a new setting left out of yours", "A=1\n# new\nB=2\n", "A=1\n", []), ("a setting that changed", "A=1\nB=2\n", "A=3\n", [CONF + " differs"]), ("one lost", "A=1\n", "A=1\nB=2\n", [CONF + " differs"]),
+                              ("the name an earlier example gave everybody", 'OWNER_NAME="Pat"\nA=1\n', 'OWNER_NAME="Alex"\nA=1\n', []),
+                              ("a name that's anything else", 'OWNER_NAME="Pat"\nA=1\n', 'OWNER_NAME="Lee"\nA=1\n', [CONF + " differs"])):
     put(O / CONF, fresh), put(S_ / CONF, had)
     ok(two.differences("upgraded", O, S_)[0] == bad, f"the settings: {what}", two.differences("upgraded", O, S_))
 put(S_ / CONF, "A=1\n"), put(O / CONF, "A=1\n")

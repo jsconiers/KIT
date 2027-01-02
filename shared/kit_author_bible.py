@@ -302,7 +302,7 @@ def bible_check(series, d, argv):
                     tail = text[am.end():am.end() + 12].lower()
                     if n is None or not (am.group(2) or "year" in am.group(0).lower() or tail.startswith((" year", ","))):
                         continue
-                    ages.setdefault(e["name"], []).append((n, f.name, loc))
+                    ages.setdefault(e["name"], []).append((n, f, loc))
     lines = [f"# Consistency check: {series}", "",
              f"{len(files)} manuscript(s) against the bible's {len(d['entries'])} entries, {today():%d-%b-%Y}. "
              "Words only, no model: check each before you change anything.", ""]
@@ -321,9 +321,10 @@ def bible_check(series, d, argv):
     for name, rows in sorted(ages.items()):
         e = known.get(name.lower())
         by_file = {}
-        for n, fname, loc in rows:
-            by_file.setdefault(fname, set()).add(n)
-        for fname, vals in by_file.items():
+        for n, f, loc in rows:
+            by_file.setdefault(f, set()).add(n)          # the file itself: two folders can each have a draft.md (1.10.2)
+        for f, vals in by_file.items():
+            fname = f.name if sum(x.name == f.name for x in files) == 1 else f"{f.parent.name}/{f.name}"
             book_age = next((v for k, v in (e or {}).get("ages", {}).items() if k.lower() in fname.lower()), None)
             if len(vals) > 1:
                 lines.append(f"- {name} in {fname}: the text gives {', '.join(str(v) for v in sorted(vals))}")
@@ -331,7 +332,7 @@ def bible_check(series, d, argv):
             elif book_age is not None and book_age not in vals:
                 lines.append(f"- {name} in {fname}: the text says {min(vals)}; the bible says {book_age}")
                 any_age = True
-        seq = [min(by_file[f.name]) for f in files if f.name in by_file]
+        seq = [min(by_file[f]) for f in files if f in by_file]
         if len(seq) > 1 and any(b < a for a, b in zip(seq, seq[1:])):
             lines.append(f"- {name}: younger in a later manuscript ({' then '.join(str(x) for x in seq)}, in the order "
                          "the files were given)")

@@ -22,7 +22,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq zsh poppler-utils pandoc graphviz ffmpeg zip unzip gnupg sqlite3 perl git
-          python -m pip install --quiet --require-hashes --only-binary :all: -r shared/packages.txt || python -m pip install --quiet python-docx==1.1.2
+          python -m pip install --quiet --require-hashes --only-binary :all: -r shared/packages.txt
       - name: Take each away in turn
         run: |
           python .github/scripts/without.py --json without.json --markdown without.md
@@ -55,7 +55,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq zsh
-          python -m pip install --quiet --require-hashes --only-binary :all: -r shared/packages.txt || python -m pip install --quiet python-docx==1.1.2
+          python -m pip install --quiet --require-hashes --only-binary :all: -r shared/packages.txt
       - name: Small mistakes in what changed since the last release, for four hours
         run: |
           last=$(git describe --tags --abbrev=0 --match 'v*' HEAD^ 2>/dev/null || git describe --tags --abbrev=0 --match 'v*')

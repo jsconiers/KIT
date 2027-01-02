@@ -638,8 +638,9 @@ def sprint_cmd(argv):
                                                  or ["- none"])
         slug = re.sub(r"[^a-z0-9]+", "-", sp["name"].lower()).strip("-") or "sprint"
         out = KIT / "briefs" / f"sprint-{slug}.md"
-        if out.exists() and out.read_text(encoding="utf-8", errors="replace").splitlines()[:1] != summary[:1]:
-            out = out.with_name(f"sprint-{slug}-{sp['start'].isoformat()}.md")       # an earlier sprint of that name has its own (1.10)
+        tries = [out, out.with_name(f"sprint-{slug}-{sp['start'].isoformat()}.md")]       # an earlier sprint of that name has its own (1.10)
+        tries += [out.with_name(f"sprint-{slug}-{sp['start'].isoformat()}-{n}.md") for n in range(2, 100)]      # and so has one of the same name and day (1.10.2)
+        out = next((f for f in tries if not f.exists() or f.read_text(encoding="utf-8", errors="replace") == "\n".join(summary) + "\n"), tries[-1])
         out.parent.mkdir(parents=True, exist_ok=True)
         kit_save.text(out, "\n".join(summary) + "\n")
         r = sp["range"]

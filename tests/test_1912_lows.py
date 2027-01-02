@@ -345,7 +345,7 @@ def model_call():                                      # No. 92
         stdout.flush()
         seen.extend(spot.iterdir())
         raise KeyboardInterrupt
-    tempfile.tempdir, kc.subprocess.run, kc.budget_stopped, kc.environment = str(spot), interrupted, lambda m: False, dict
+    tempfile.tempdir, kc.subprocess.run, kc.budget_stopped, kc.environment = str(spot), interrupted, lambda *a: False, dict
     try:
         kc.ask_claude("x", mode="test")
         ok(False, "an interrupted call is interrupted")

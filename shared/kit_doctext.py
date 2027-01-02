@@ -5,7 +5,10 @@ Shared by kit-diagtext, kit-dedupe, and kit-facts.
 
   table_row(block), first_row(block)   which table of its section and which row a block is; whether it's a table's first row
   blocks(path)      -> [Block]   .docx (paragraphs, table cells, captions), .md / .txt, .pdf (needs pdftotext),
-                                 .pptx / .potx (each slide a section, "Slide 3: Its title"; text boxes, tables)
+                                 .pptx / .potx (each slide a section, "Slide 3: Its title"; text boxes, tables),
+                                 .xlsx / .xlsm (each sheet a section) and .csv / .tsv, a row each (1.10.2)
+  unkept(blocks)    -> the words for a table in a PDF whose rows couldn't be told for sure, or "" (1.10.2). One that could is
+                                 rows like any other table's; one that couldn't comes back as running words, as it always did
   sentences(text)   -> [str]
   words(text)       -> lowercase word tokens
   norm(text)        -> lowercase text with punctuation turned into single spaces (for phrase matching)
@@ -44,7 +47,9 @@ REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 PKG_REL = "{http://schemas.openxmlformats.org/package/2006/relationships}"
 DOC_SUFFIXES = {".docx", ".md", ".txt", ".pdf"}       # what a project's drafts/ folder is read for
 DECK_SUFFIXES = {".pptx", ".potx"}
-READABLE = DOC_SUFFIXES | DECK_SUFFIXES              # what blocks() reads
+BOOK_SUFFIXES = {".xlsx", ".xlsm"}
+LIST_SUFFIXES = {".csv", ".tsv"}
+READABLE = DOC_SUFFIXES | DECK_SUFFIXES | BOOK_SUFFIXES | LIST_SUFFIXES      # what blocks() reads
 
 
 class Block:
@@ -199,6 +204,90 @@ def _text(text):
     return out
 
 
+class Blocks(list):
+    """What blocks() gives for a PDF: the blocks, and .loose, the pages with a table whose rows it couldn't keep."""
+    loose = ()
+
+
+def unkept(blocks):
+    pages = sorted(set(getattr(blocks, "loose", ())))
+    if not pages:
+        return ""
+    where = f"page {pages[0]}" if len(pages) == 1 else "pages " + ", ".join(map(str, pages))
+    return (f"A table on {where} of this PDF couldn't be read row by row, so its columns run together and nothing here goes by them. "
+            "Give the Word or Excel file it was made from, or check that table yourself.")
+
+
+CELL = re.compile(r"\S+(?: \S+)*")
+LEADERS = re.compile(r"\.{4,}|(?:\. ){3,}")
+NO_FIGURE = re.compile(r"(?i)tb[dca]|n/?a|none|[-\u2013\u2014]+")          # what a column of figures or dates has where there's none yet
+HALF_DATE = re.compile(r"\d{1,2}-(?:[A-Z][a-z]{2}-)?$|\b[A-Z][a-z]{2}-$")
+
+
+def _figure(cell):
+    """Whether a table's cell holds a figure or a date; a year alone may be a column's name."""
+    return bool(re.search(r"\d", cell)) and not re.fullmatch(r"(?:19|20)\d\d", cell)
+
+
+def _shape(cell):
+    return re.sub(r"[A-Za-z]+", "a", re.sub(r"\d+", "9", cell))
+
+
+def _lined_up(rows):
+    """Whether rows of (start, end, words) have as many cells each, with a clear strip of page between every two columns."""
+    return len({len(r) for r in rows}) == 1 and all(max(r[j][1] for r in rows) < min(r[j + 1][0] for r in rows) for j in range(len(rows[0]) - 1))
+
+
+def _figured(rows):
+    """The columns after the first that are all figures or dates: what three columns of prose never have."""
+    return [j for j in range(1, len(rows[0])) if all(_figure(r[j][2]) or NO_FIGURE.fullmatch(r[j][2]) for r in rows) and sum(_figure(r[j][2]) for r in rows) * 2 >= len(rows)]
+
+
+def _sure(rows):
+    """Whether lined-up rows are a table with its headings: not one that goes on from the page before, and not a list of contents."""
+    if len(rows) < 3 or not _lined_up(rows) or not _figured(rows[1:]):
+        return False
+    if any(_figure(rows[0][j][2]) and _shape(rows[0][j][2]) in {_shape(r[j][2]) for r in rows[1:]} for j in _figured(rows[1:])):
+        return False                                         # its first row is like the ones under it, so it isn't headings
+    return not _contents(rows[1:])
+
+
+def _contents(rows):
+    return len(rows[0]) == 3 and all(re.fullmatch(r"[\d.]+", r[0][2]) and re.fullmatch(r"\d+", r[2][2]) for r in rows)
+
+
+def _table_all_the_same(rows):
+    """Whether rows that can't be told for sure are a table's at all: two or more lined up, short cells, and figures under one another."""
+    most = max((sum(len(r) == n for r in rows), n) for n in {len(r) for r in rows})[1]
+    same = [r for r in rows if len(r) == most]
+    cells = [x[2] for r in same for x in r]
+    return (len(same) >= 2 and _lined_up(same) and not _contents(same[1:]) and sum(map(len, cells)) < 24 * len(cells)
+            and (any(HALF_DATE.search(c) for c in cells) or any(sum(_figure(r[j][2]) for r in same) >= 2 for j in range(1, most))))
+
+
+def pdf_tables(lines):
+    """([(first line, last line, [[cell]])], [line]) from one page as pdftotext -layout sets it: the tables whose rows are certain, and where
+    there's one whose rows aren't. Certain is three rows or more, one line each, as many cells in every one, columns with clear space between
+    them, a column of figures or dates, and headings over it. A cell over two lines, or an empty one, leaves a row in doubt: then none is kept."""
+    spans = [[] if LEADERS.search(ln) else [(m.start(), m.end(), m.group()) for m in CELL.finditer(ln)] for ln in lines]
+    groups, kept, loose = [], [], []
+    for i in (i for i, s in enumerate(spans) if len(s) >= 3):
+        if groups and i - groups[-1][-1] <= 3:
+            groups[-1].append(i)
+        else:
+            groups.append([i])
+    for g in groups:
+        rows, a, z = [spans[i] for i in g], g[0], g[-1]
+        after = spans[z + 1] if z + 1 < len(lines) else []
+        doubt = (any(lines[i].strip() for i in range(a, z + 1) if i not in g) or a > 0 and len(spans[a - 1]) > 1           # a cell, or the headings, over two lines
+                 or len(after) > 1 or after and after[0][2][:1].islower() or any(HALF_DATE.search(x[2]) for r in rows for x in r))
+        if not doubt and _sure(rows):
+            kept.append((a, z, [[x[2] for x in r] for r in rows]))
+        elif _table_all_the_same(rows):
+            loose.append(a)
+    return kept, loose
+
+
 PDF_HEAD = re.compile(r"^(\d+(?:\.\d+){0,3})\.?\s+[A-Z][^.]{2,80}$")
 
 
@@ -209,14 +298,61 @@ def _pdf(path):
     r = subprocess.run([exe, "-layout", str(path), "-"], capture_output=True, text=True, timeout=120)
     if r.returncode and not r.stdout.strip():                # damaged or locked isn't empty (1.10)
         raise Unreadable(path, "it needs a password" if "password" in (r.stderr or "").lower() else "it's damaged, or isn't a PDF")
-    lines = []
-    for ln in r.stdout.splitlines():
-        s = ln.strip()
-        if PDF_HEAD.match(s):
-            lines += ["", "# " + s, ""]
-        else:
-            lines.append(s)
-    return _text("\n".join(lines))
+    lines, loose = [], []
+    for page, text in enumerate(r.stdout.split("\f"), 1):
+        rows = text.splitlines()
+        lines += [""] * (page > 1)                           # a page's end ends its last paragraph
+        kept, odd = pdf_tables(rows)
+        loose += [page] * bool(odd)
+        at = {a: (z, cells) for a, z, cells in kept}
+        i = 0
+        while i < len(rows):
+            if i in at:                                      # its rows, one line each, as a table written in Markdown has them
+                lines += ["", *(kit_mdtable.row(c) for c in at[i][1]), ""]
+                i = at[i][0] + 1
+                continue
+            s = rows[i].strip()
+            lines += ["", "# " + s, ""] if PDF_HEAD.match(s) else [s]
+            i += 1
+    out = Blocks(_text("\n".join(lines)))
+    out.loose = loose
+    return out
+
+
+def _sheets(path):
+    """A workbook: each sheet a section, and each row a table's, by its own number in the sheet."""
+    import kit_xlsx
+    out = []
+    for name, rows in kit_xlsx.read(path, usual):
+        out.append(Block(name, "heading", name, name, level=1))
+        out += [Block(" | ".join(cells), "row", name, f"{name}, table row {n}", cells) for n, cells in rows]
+    return out
+
+
+def _csv(path):
+    """A CSV or TSV file's rows. Excel saves one in the system's own letters or in UTF-16, and with semicolons where a comma is the decimal point."""
+    import csv
+    import io
+    raw = pathlib.Path(path).read_bytes()
+    for enc in ("utf-16",) if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp1252", "latin-1"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        raise Unreadable(path, "a part of it is damaged")
+    first = next((ln for ln in text.splitlines() if re.search(r"[,;\t]", ln)), "")
+    try:
+        rows = list(csv.reader(io.StringIO(text, newline=""), delimiter="\t" if pathlib.Path(path).suffix.lower() == ".tsv" else max(",;\t", key=first.count)))
+    except csv.Error as e:
+        raise Unreadable(path, f"its rows break off ({e})") from None
+    out = []
+    for n, cells in enumerate(rows, 1):
+        cells = [" ".join(c.split()) for c in cells]
+        if any(cells):
+            out.append(Block(" | ".join(cells), "row", "", f"start, table row {n}", cells))
+    return out
 
 
 def slide_parts(z):
@@ -354,6 +490,10 @@ def blocks(path):
             out = _pptx(p)
         elif suf == ".pdf":
             out = _pdf(p)
+        elif suf in BOOK_SUFFIXES:
+            out = _sheets(p)
+        elif suf in LIST_SUFFIXES:
+            out = _csv(p)
         else:
             out = _text(p.read_text(encoding="utf-8", errors="replace"))
     except zipfile.BadZipFile:                               # not an OSError or a ValueError: it used to pass every caller's handler (1.9.7)
@@ -562,6 +702,27 @@ def drafts(project):
         return []
     return sorted(p for p in d.iterdir() if p.is_file() and p.suffix.lower() in DOC_SUFFIXES
                   and not p.name.startswith(("~$", ".")))
+
+
+VERSIONED = re.compile(r"(?i)[\s_-]*v?(\d+(?:\.\d+)*)(?:[\s_-]*(?:draft|final))?$")
+
+
+def newest_each(paths):
+    """{a document's name without its version: its newest file} (1.10.2): the highest version when every file of it has one, and the time it was
+    saved only between two of the same version: a copy or a restore gives an old draft today's time."""
+    by = {}
+    for p in paths:
+        by.setdefault(VERSIONED.sub("", p.stem).strip().lower(), []).append(p)
+
+    def key(p, every):
+        return (tuple(int(x) for x in VERSIONED.search(p.stem).group(1).split(".")) if every else (), p.stat().st_mtime)
+    return {k: max(ps, key=lambda p: key(p, all(VERSIONED.search(x.stem) for x in ps))) for k, ps in by.items()}
+
+
+def newest(paths):
+    """The newest version of the document that was saved last."""
+    last = max(paths, key=lambda p: p.stat().st_mtime)
+    return newest_each(paths)[VERSIONED.sub("", last.stem).strip().lower()]
 
 
 def save_report(project, stem, kind, text):

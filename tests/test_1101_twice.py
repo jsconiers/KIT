@@ -123,7 +123,7 @@ ok(isinstance(got, dict) and n == 1, "PPM Express: an update that shows is made,
 got, n = write("PATCH", new, {"id": "1", "Status": "Open", "DueDate": "2030-01-04"})
 ok("it shows the new DueDate, and the rest can't be told" in str(got) and n == 1, "one that shows in part says which", got)
 got, n = write("POST", {"attributes": {"Name": "Book the room"}}, [{"id": "7", "Name": "book the room"}])
-ok("1 of that name is there now (7)" in str(got) and n == 1, "a new one: one of its name is said, never taken as proof", got)
+ok("the one of that name (7) was there before" in str(got) and n == 1, "a new one: one of its name that was there already is said to be that (1.10.2)", got)
 got, n = write("POST", {"attributes": {"Name": "Book the room"}}, [])
 ok("none of that name there yet" in str(got), "and none is said too", got)
 got, n = write("PATCH", new, px.PPMXError(500, "down"))

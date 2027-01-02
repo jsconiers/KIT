@@ -34,7 +34,7 @@ USAGE = 'kit-author explained MANUSCRIPT [--terms "TERM; TERM" | --terms FILE] [
 def _word(path):
     """[(text, heading level or None, [italic words], [note numbers])], and the notes: what kit_chapters reads of a Word file."""
     rows, notes = kit_chapters._word(path)
-    return [(text, level, marked, refs) for text, marked, refs, level in rows], notes
+    return [(text, level, marked, refs) for text, marked, refs, level, _boxed in rows], notes
 
 
 def paras(path):

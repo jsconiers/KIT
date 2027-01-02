@@ -53,7 +53,8 @@ GUESS = [("rto", r"\brto\b|recovery time"), ("rpo", r"\brpo\b|recovery point|dat
          ("availability", r"availab|uptime|\bslo\b"), ("latency", r"latenc|response time|p9\d|p50|\bttfb\b"),
          ("cost", r"\bcost\b|\$|per (?:transaction|call|request)"), ("throughput", r"throughput|\btps\b|\brps\b|/s\b"),
          ("error-rate", r"error|failure rate|5xx")]
-TIME = {"ms": 0.001, "s": 1.0, "sec": 1.0, "secs": 1.0, "second": 1.0, "seconds": 1.0, "min": 60.0, "mins": 60.0,
+TIME = {"ms": 0.001, "msec": 0.001, "msecs": 0.001, "millisecond": 0.001, "milliseconds": 0.001,
+        "s": 1.0, "sec": 1.0, "secs": 1.0, "second": 1.0, "seconds": 1.0, "min": 60.0, "mins": 60.0,
         "minute": 60.0, "minutes": 60.0, "m": 60.0, "h": 3600.0, "hr": 3600.0, "hrs": 3600.0, "hour": 3600.0,
         "hours": 3600.0, "d": 86400.0, "day": 86400.0, "days": 86400.0}
 FIGURE = re.compile(r"^\s*(<=|>=|=<|=>|<|>|≤|≥|=)?\s*(\$|€|£)?\s*([0-9][0-9,]*(?:\.[0-9]+)?|\.[0-9]+)\s*(.*)$")
@@ -105,7 +106,9 @@ def figure(text):
     um = re.match(r"(%|[a-z]*/[a-z]+|[a-z]+)", rest)
     if um:
         u = um.group(1)
-        if u == "%" or u in TIME:
+        if u in ("%", "percent"):
+            unit = "%"
+        elif u in TIME:
             unit = u
         elif u in RATE or re.match(r"^[a-z]*/(s|sec|second)$", u):
             unit = "/s"

@@ -78,14 +78,23 @@ def near(x, y):
     return x == y or (isinstance(x, float) and isinstance(y, float) and not isinstance(x, Exact) and not isinstance(y, Exact) and abs(x - y) <= NEAR * max(abs(x), abs(y)))
 
 
-def snap(v, seen):
-    """V, or the value already in SEEN that says the same thing."""
-    return next((k for k in seen if near(k, v)), v)
+def merged(fact_lists):
+    """{subject: {value: the value it counts as}} over every document compared. Values are taken smallest first, and one within a hair of
+    the first of a group is in it, so which was read first never decides (1.10.2: 100, 102 and 104 days were one answer or two by their order)."""
+    vals, out = {}, {}
+    for f in (f for fl in fact_lists for f in fl):
+        vals.setdefault(f["subject"], set()).add(f["value"])
+    for subject, vs in vals.items():
+        groups = []
+        for v in sorted(vs, key=lambda v: (isinstance(v, str), isinstance(v, Exact), v)):
+            groups.append(groups[-1] if groups and near(groups[-1], v) else v)
+            out.setdefault(subject, {})[v] = groups[-1]
+    return out
 
 
 def _clock(h, mm, half):
     h = int(h)
-    if h > 24 or int(mm or 0) > 59:
+    if h > 24 or int(mm or 0) > (0 if h == 24 else 59):
         return None
     if half == "pm" and h < 12:
         h += 12
@@ -115,7 +124,8 @@ def hours_in(s):
         if b <= a < 720 and not half2 and int(h2) < 12:
             b += 720                                     # "8:00 to 6:00": the six is in the evening ("22:00 to 06:00" is overnight, and left)
         days = next((name for rx, name in DAYS if re.search(rx, s, re.I)), "")
-        shown = f"{a // 60:02d}:{a % 60:02d}-{b // 60 % 24:02d}:{b % 60:02d}" + (f" {days}" if days else "")
+        shown = "24x7" if (a, b) == (0, 1440) and days in ("", "every day") else \
+            f"{a // 60:02d}:{a % 60:02d}-{b // 60 % 24 if b != 1440 else 24:02d}:{b % 60:02d}" + (f" {days}" if days else "")     # midnight to midnight is all day
         out.append((shown, shown))
     if not out and BUSINESS.search(s):
         out.append(("business hours", "business hours"))
@@ -319,13 +329,11 @@ def facts(blocks, own=()):
     return out
 
 
-def answer(fact_list, seen=None):
-    """{subject: {value: [facts]}}; a value within a hair of one already there (or in SEEN[subject]) is that one."""
-    out = {}
+def answer(fact_list, same=None):
+    """{subject: {value: [facts]}}; values that say the same thing are one (merged, over these facts or over every document's)."""
+    same, out = same or merged([fact_list]), {}
     for f in fact_list:
-        vals = out.setdefault(f["subject"], {})
-        v = snap(f["value"], list(vals) + list((seen or {}).get(f["subject"], ())))
-        vals.setdefault(v, []).append(f)
+        out.setdefault(f["subject"], {}).setdefault(same[f["subject"]][f["value"]], []).append(f)
     return out
 
 
@@ -338,8 +346,8 @@ def _side(subject, vals, sets=SETS):
 
 def compare(a, b, own=()):
     """A and B are fact lists. One row per subject either states, in SUBJECTS order, then yours (OWN) in the order you gave them."""
-    aa = answer(a)
-    ab, rows = answer(b, aa), []
+    same = merged([a, b])
+    aa, ab, rows = answer(a, same), answer(b, same), []
     sets = SETS | {x["name"] for x in own if x["kind"] == "place"}
     for subject in SUBJECTS + tuple(x["name"] for x in own):
         va, vb = aa.get(subject, {}), ab.get(subject, {})
@@ -357,14 +365,8 @@ def compare(a, b, own=()):
 def across(docs, subject=None, own=()):
     """DOCS is [(project, file, fact list)]. Per subject, the documents grouped by the answer each gives; most-split first."""
     order = SUBJECTS + tuple(x["name"] for x in own)
-    out, seen = [], {}
-    read = []
-    for project, f, fl in docs:
-        got = answer(fl, seen)
-        for subj, vals in got.items():
-            seen.setdefault(subj, [])
-            seen[subj] += [v for v in vals if v not in seen[subj]]
-        read.append((project, f, got))
+    out, same = [], merged([fl for _p, _f, fl in docs])
+    read = [(project, f, answer(fl, same)) for project, f, fl in docs]
     for subj in order:
         if subject and subj.lower() != subject.lower():
             continue

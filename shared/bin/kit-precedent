@@ -319,9 +319,11 @@ def merge(docs):
     for g in groups.values():
         if len(g) < 2:
             continue
-        newest = max(g, key=lambda d: (vkey(d["version"]), parse_date(d["date"]) or dt.date.min))
+        # By version only when every one has a version: an old draft's v0.3 isn't later than a document that has no number (1.10.2).
+        every = all(re.search(r"\d", d["version"] or "") for d in g)
+        newest = max(g, key=lambda d: (vkey(d["version"]) if every else (), parse_date(d["date"]) or dt.date.min, vkey(d["version"])))
         for d in g:
-            if d is not newest:
+            if d is not newest and (every or parse_date(d["date"]) and parse_date(newest["date"])):
                 d["superseded"] = True
                 d["superseded_by"] = newest["title"] + (f" v{newest['version']}" if newest["version"] else "")
     return out

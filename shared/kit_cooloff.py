@@ -212,6 +212,17 @@ def held():
     return sorted(out, key=lambda d: d.get("held_at", ""))
 
 
+def unreadable():
+    """The held drafts whose file can't be read, by file name: held() passes them over, so they're said (1.10.2)."""
+    out = []
+    for p in sorted(STATE.glob("C*.json")) if STATE.exists() else []:
+        try:
+            json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            out.append(p.name)
+    return out
+
+
 def next_id():
     n = 0
     for p in STATE.glob("C*.json") if STATE.exists() else []:

@@ -3,6 +3,10 @@
   read(start, end, js=None, ics=None)   the events from START up to END (days): from a file you name, or kitcal. A list, always: a
                                         calendar that can't be read, or a file that isn't a list of events, is a Fail that says so,
                                         and never an empty day. Only what's on in those days is given, whatever a file holds (1.10)
+  read(..., more=True)                  the same events, with what only two commands ask for (1.10.2): "notes" (the event's own), "series" (what
+                                        its dates share), and on a date of a series that was changed by itself "moved_from" (the date it
+                                        stands for) and, from an .ics file, "in_series": whether the series still has that date (None:
+                                        the file doesn't say). A field the calendar didn't give isn't there
   whole_days(start, end)                the same two days as date-times, midnight to midnight
   normalize(raw, start, end, profile)   (meetings, your own blocks, spans of 12 hours or more), as rows with s, e, title
   parse_when, from_kitcal, from_ics     the parts of it, for a command that needs one
@@ -37,7 +41,7 @@ def whole_days(start, end):
     return dt.datetime.combine(start, dt.time()), dt.datetime.combine(end, dt.time())
 
 
-def read(start, end, js=None, ics=None):
+def read(start, end, js=None, ics=None, more=False):
     del UNREAD[:]
     if js:
         try:
@@ -45,9 +49,9 @@ def read(start, end, js=None, ics=None):
         except (OSError, ValueError) as e:
             raise Fail(f"can't read {js}: {e.strerror if isinstance(e, OSError) else 'not JSON'}")
     elif ics:
-        raw = from_ics(ics, *whole_days(start, end))
+        raw = from_ics(ics, *whole_days(start, end), more=more)
     else:
-        raw = from_kitcal(start, end)
+        raw = from_kitcal(start, end, more) if more else from_kitcal(start, end)
     if not isinstance(raw, list) or not all(isinstance(x, dict) for x in raw):
         raise Fail("the calendar's answer isn't a list of events, so it can't be told what's on it")
     a, b = whole_days(start, end)
@@ -104,12 +108,12 @@ def kitcal_cmd():
     return got
 
 
-def from_kitcal(start, end):
+def from_kitcal(start, end, more=False):
     """A calendar that fails, never answers, or answers with something that isn't a list of events is one plain Fail (1.9.7: an error
     page in place of the events showed a traceback, and so did a calendar that hung)."""
     import kit_call
     try:
-        return kit_call.answer(kitcal_cmd() + ["events", "--from", start.isoformat(), "--to", (end - DAY).isoformat()], limit=CAL_LIMIT, what="the calendar", kind=list)
+        return kit_call.answer(kitcal_cmd() + ["events", "--from", start.isoformat(), "--to", (end - DAY).isoformat()] + (["--details"] if more else []), limit=CAL_LIMIT, what="the calendar", kind=list)
     except kit_call.Failed as e:
         raise Fail(str(e)) from None
 
@@ -211,6 +215,8 @@ def ics_event(got, clock):
                     cur["title"] = words(value)
                 elif name == "LOCATION":                     # 1.9.11: a place in an .ics file was passed over, so only a title could name one
                     cur["location"] = words(value)
+                elif name == "DESCRIPTION":
+                    cur["notes"] = words(value)
                 elif name == "RRULE":
                     cur["rrule"] = value
                 elif name == "EXDATE":
@@ -247,7 +253,33 @@ def ics_event(got, clock):
     return cur
 
 
-def from_ics(path, start, end):
+def still_in(ev, events):
+    """Whether the series EV was one date of still has the date it stands for: True, False (its rule doesn't fall there any more, or the
+    whole series is canceled), or None when the file can't say (the series isn't in it, or repeats by a rule Kit doesn't know)."""
+    at, whole = ev["recurrence_id"], [e for e in events if e.get("uid") == ev.get("uid") and not e.get("recurrence_id") and "start" in e]
+    if not ev.get("uid") or not whole:
+        return None
+    said = []
+    for e in whole:
+        if e.get("cancelled"):
+            said.append(False)
+        elif not e.get("rrule"):
+            said.append(e["start"] == at)
+        else:
+            r = kit_recur.parse(e["rrule"])
+            try:
+                known = not r.get("UNTIL") or ics_until(r["UNTIL"])
+            except ValueError:
+                known = False
+            if not known or kit_recur.dates(r, e["start"].date(), e["start"].date()) is None:
+                return None
+            first = dt.datetime.combine(at.date(), dt.time())
+            on = [s for s, _e in expand(e, e["rrule"], first, first + DAY)]
+            said.append(at.date() in [s.date() for s in on] if e.get("all_day") or at.time() == dt.time() else at in on)
+    return any(said)
+
+
+def from_ics(path, start, end, more=False):
     try:
         text = pathlib.Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError as e:
@@ -279,7 +311,9 @@ def from_ics(path, start, end):
                         **({"id": f"{e['uid']}|{s.isoformat(timespec='minutes')}", "series": e["uid"]} if e.get("uid") else {}),
                         **({"organizer": e["organizer"]} if e.get("organizer") else {}),
                         **({"organizer_email": e["organizer_email"]} if e.get("organizer_email") else {}),
-                        **({"replies": e["replies"]} if e.get("replies") else {})})
+                        **({"replies": e["replies"]} if e.get("replies") else {}),
+                        **({"notes": e.get("notes", "")} if more else {}),
+                        **({"moved_from": e["recurrence_id"].isoformat(sep=" ", timespec="minutes"), "in_series": still_in(e, events)} if more and e.get("recurrence_id") else {})})
     return out
 
 

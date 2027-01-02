@@ -164,6 +164,17 @@ def runs():
     return grid
 
 
+def none_today():
+    """A line when the morning brief isn't here on a day that has one, or "" (1.10.2: the older texts showed, and nothing said today's was missing)."""
+    text, cfg = KIT / "briefs/latest-text.txt", KIT / ".install/shared/morning/config"
+    days = re.search(r'(?m)^\s*SKIP_DAYS="?([\d ]*)', cfg.read_text(errors="replace", encoding="utf-8")) if cfg.exists() else None
+    if ((KIT / "briefs" / f"{TODAY:%Y-%m-%d}.md").exists() or str(TODAY.isoweekday()) in (days.group(1).split() if days else [])
+            or text.exists() and dt.date.fromtimestamp(text.stat().st_mtime) >= TODAY):
+        return ""
+    why = {"failed": " The morning run ended without one: see today's log.", "ran": " The morning run began and hasn't delivered one."}
+    return f'<p class="empty">No brief yet today.{why.get(runs()[TODAY].get("morning"), "")} What\'s below is from before today.</p>'
+
+
 def brief_text():
     parts = []
     for name, label in (("latest-text.txt", "Morning"), ("open-text.txt", "After the open"),
@@ -175,7 +186,7 @@ def brief_text():
                          f'<pre>{e(p.read_text(encoding="utf-8").strip())}</pre></article>')
     full = KIT / "briefs" / f"{TODAY:%Y-%m-%d}.md"
     link = f'<p class="full"><a href="briefs/{full.name}">Open today\'s full brief</a></p>' if full.exists() else ""
-    return "".join(parts) + link or '<p class="empty">No brief yet today. The next one runs at 7:45 on weekdays.</p>'
+    return (none_today() + "".join(parts) + link if parts or link else "") or '<p class="empty">No brief yet today. The next one runs at 7:45 on weekdays.</p>'
 
 
 def calendar_cmd():
@@ -410,18 +421,21 @@ def state_banners():
     if limited:
         out += (f'<div class="banner" role="alert"><strong>Usage limit</strong> {e(limited)}. Scheduled runs stand '
                 'down until then; the morning brief is written without a model call.</div>')
+    tool = KIT / ".install/shared/bin/kit-cost"
     try:
-        if cost_stop_alert_open():
+        if cost_stop_alert_open() or not tool.is_file():
             return out
-        r = subprocess.run([sys.executable, str(KIT / ".install/shared/bin/kit-cost"), "check", "--json"],
-                           capture_output=True, text=True, timeout=30)
-        st = json.loads(r.stdout)
-        if st.get("level") == "stop":
+        r = subprocess.run([sys.executable, str(tool), "check", "--json"], capture_output=True, text=True, timeout=30)
+        st = json.loads(r.stdout) if r.stdout.strip() else {}
+        if st.get("level") not in ("ok", "warn", "stop"):
+            raise ValueError(f"no answer from kit-cost (it ended {r.returncode})")
+        if st["level"] == "stop":
             out += (f'<div class="banner" role="alert"><strong>Budget</strong> {e(str(st.get("pct_used")))}% of this '
                     "month's budget for scheduled runs is used; only the essential runs go ahead (kit-cost).</div>")
     except Exception:  # noqa: BLE001
         kit_logs.note()
-        pass
+        out += ('<div class="banner" role="alert"><strong>Budget</strong> It couldn\'t be checked: no answer came from kit-cost. '
+                'Scheduled runs go ahead without its limit until it does; run kit-cost check to see why.</div>')
     return out
 
 
@@ -657,8 +671,8 @@ def sprint_panel():
             hist_file.parent.mkdir(parents=True, exist_ok=True)
             if kept:
                 kit_save.text(hist_file, json.dumps(hist_all, indent=1))       # read above and saved again: one step (1.9.9)
-        except OSError:
-            pass
+        except OSError as ex:
+            print(f"dashboard: today's points weren't added to {hist_file.name} ({ex.strerror or type(ex).__name__})", file=sys.stderr)
     left = (sp["end"] - TODAY).days
     days_text = (f"{left} day{'s' if left != 1 else ''} left" if left > 0 else
                  "ends today" if left == 0 else f"ended {abs(left)} day{'s' if left != -1 else ''} ago")
@@ -822,10 +836,11 @@ def home_page():
     try:
         r = subprocess.run([sys.executable, str(tool), "--quiet"], stdin=subprocess.DEVNULL, capture_output=True, timeout=120)
         why = (r.stderr or r.stdout or b"").decode("utf-8", "replace").strip().splitlines()[-1:] if r.returncode else None
+        why = [f"exit {r.returncode}"] if why == [] else why
     except (OSError, subprocess.SubprocessError) as ex:
         why = [type(ex).__name__]
     if why is not None:                       # said in the run's log (1.10): the old page stayed up as if it were today's
-        print("dashboard: the home page wasn't rebuilt" + (f" ({why[0][:200]})" if why else ""), file=sys.stderr)
+        print("dashboard: the home page wasn't rebuilt" + f" ({why[0][:200]})", file=sys.stderr)
 
 
 def main(argv):
@@ -908,5 +923,20 @@ def main(argv):
     print(f"Dashboard: {OUT}")
 
 
+def mark_old(why):
+    """Say on the page that's there that it couldn't be rebuilt (1.10.2): it stayed up as if it were current."""
+    page = re.sub(r'<div class="banner" role="alert" id="not-rebuilt">.*?</div>', "", OUT.read_text(encoding="utf-8"), flags=re.S)
+    line = (f'<div class="banner" role="alert" id="not-rebuilt"><strong>This page is old</strong> It couldn\'t be rebuilt at '
+            f"{NOW:%H:%M on %a %d-%b} ({e(why)}), so what's below is from before then.</div>")
+    kit_save.text(OUT, re.sub(r"<body[^>]*>", lambda m: m.group(0) + line, page, count=1))
+
+
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except Exception as ex:  # noqa: BLE001  (said on the page, then raised as it was)
+        try:
+            mark_old(type(ex).__name__)
+        except (OSError, ValueError, SystemExit) as no:
+            print(f"dashboard: and the page that's there couldn't be marked as old ({no})", file=sys.stderr)
+        raise

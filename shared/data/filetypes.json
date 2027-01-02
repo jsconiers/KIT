@@ -67,6 +67,7 @@
     "shared/kit_pages.py",
     "shared/kit_readwait.py",
     "shared/kit_replywords.py",
+    "shared/kit_rowsin.py",
     "shared/kit_second_opinion.py",
     "shared/kit_vendor_claims.py",
     "shared/kit_vendor_import.py",
@@ -87,6 +88,7 @@
    "named": [
     "shared/bin/kit-cost",
     "shared/bin/kit-evals",
+    "shared/bin/kit-plugin",
     "shared/bin/kit-release",
     "shared/bin/kit-wrap",
     "shared/kit_boardasks.py",
@@ -94,7 +96,9 @@
     "shared/kit_goback.py",
     "shared/kit_libsearch.py",
     "shared/kit_meetgap.py",
-    "shared/kit_settings_ui.py"
+    "shared/kit_oldroom.py",
+    "shared/kit_settings_ui.py",
+    "shared/kit_supporthours.py"
    ],
    "samples": [
     {
@@ -133,9 +137,11 @@
     "shared/kit_author_royalties.py",
     "shared/kit_designtrail.py",
     "shared/kit_docextras.py",
+    "shared/kit_doctext.py",
     "shared/kit_figures.py",
     "shared/kit_holds.py",
     "shared/kit_libtext.py",
+    "shared/kit_rowsin.py",
     "shared/kit_vendor_import.py"
    ],
    "make": [
@@ -147,6 +153,7 @@
     "shared/bin/kit-cost",
     "shared/bin/kit-drift",
     "shared/bin/kit-links",
+    "shared/bin/kit-plugin",
     "shared/kit_setupq.py"
    ],
    "samples": [
@@ -216,8 +223,10 @@
    "named": [
     "shared/bin/kit-cost",
     "shared/bin/kit-links",
+    "shared/bin/kit-plugin",
     "shared/kit_docdiff.py",
-    "shared/kit_libsearch.py"
+    "shared/kit_libsearch.py",
+    "shared/kit_oldroom.py"
    ],
    "samples": [
     {
@@ -356,6 +365,7 @@
     "shared/kit_libtext.py",
     "shared/kit_pages.py",
     "shared/kit_readwait.py",
+    "shared/kit_rowsin.py",
     "shared/kit_second_opinion.py",
     "shared/kit_vendor_claims.py"
    ],
@@ -368,10 +378,13 @@
     "shared/bin/kit-cost",
     "shared/bin/kit-drift",
     "shared/bin/kit-evals",
+    "shared/bin/kit-plugin",
     "shared/bin/kit-sandbox",
     "shared/kit_author_layout.py",
     "shared/kit_inboxzero.py",
-    "shared/kit_libsearch.py"
+    "shared/kit_libsearch.py",
+    "shared/kit_oldroom.py",
+    "shared/kit_supporthours.py"
    ],
    "samples": [
     {
@@ -441,7 +454,8 @@
    "named": [
     "shared/bin/kit-cost",
     "shared/bin/kit-drift",
-    "shared/bin/kit-links"
+    "shared/bin/kit-links",
+    "shared/bin/kit-plugin"
    ],
    "samples": [
     {
@@ -477,6 +491,7 @@
     "shared/kit_authormore.py",
     "shared/kit_dependsmore.py",
     "shared/kit_designtrail.py",
+    "shared/kit_doctext.py",
     "shared/kit_figures.py",
     "shared/kit_firstrun.py",
     "shared/kit_holds.py",
@@ -485,7 +500,9 @@
     "shared/kit_leftovers.py",
     "shared/kit_libtext.py",
     "shared/kit_lost.py",
+    "shared/kit_oldroom.py",
     "shared/kit_producers.py",
+    "shared/kit_rowsin.py",
     "shared/kit_sections.py",
     "shared/kit_tables.py",
     "shared/kit_vendor_import.py"
@@ -500,6 +517,7 @@
    "named": [
     "shared/bin/kit-links",
     "shared/bin/kit-offline",
+    "shared/bin/kit-plugin",
     "shared/bin/kit-sections",
     "shared/kit_arch.py",
     "shared/kit_invent.py",
@@ -527,6 +545,7 @@
    ],
    "read": [
     "shared/kit_calread.py",
+    "shared/kit_oldroom.py",
     "shared/kit_replywords.py",
     "shared/kit_trademeets.py"
    ],
@@ -537,6 +556,7 @@
    "named": [
     "shared/bin/kit-offline",
     "shared/kit_amountplaces.py",
+    "shared/kit_strays.py",
     "shared/kit_wherewhen.py"
    ],
    "samples": [
@@ -578,7 +598,8 @@
     "shared/kit_holds.py",
     "shared/kit_kitself.py",
     "shared/kit_leftovers.py",
-    "shared/kit_libtext.py"
+    "shared/kit_libtext.py",
+    "shared/kit_oldroom.py"
    ],
    "make": [
     "shared/bin/kit-audio-brief",
@@ -611,6 +632,7 @@
     "shared/kit_cue.py",
     "shared/kit_docextras.py",
     "shared/kit_gone.py",
+    "shared/kit_housekeep.py",
     "shared/kit_housemore.py",
     "shared/kit_inbox.py",
     "shared/kit_libword.py",
@@ -764,6 +786,7 @@
     "shared/bin/kit-letter",
     "shared/bin/kit-library",
     "shared/bin/kit-links",
+    "shared/bin/kit-plugin",
     "shared/kit_author_extras.py",
     "shared/kit_goback.py",
     "shared/kit_libcatalog.py",
@@ -788,6 +811,7 @@
    "make": [],
    "named": [
     "shared/bin/kit-links",
+    "shared/bin/kit-plugin",
     "shared/bin/kit-vendors",
     "shared/kit_goback.py",
     "shared/kit_retire.py"
@@ -814,6 +838,7 @@
     "shared/bin/kit-memo",
     "shared/kit_audiocheck.py",
     "shared/kit_author_proofs.py",
+    "shared/kit_labnight.py",
     "shared/kit_libcatalog.py"
    ],
    "make": [
@@ -839,6 +864,7 @@
    "make": [],
    "named": [
     "shared/bin/kit-library",
+    "shared/kit_labnight.py",
     "shared/kit_libcatalog.py"
    ],
    "samples": []
@@ -869,6 +895,7 @@
    "make": [],
    "named": [
     "shared/bin/kit-docsite",
+    "shared/bin/kit-plugin",
     "shared/bin/kit-release",
     "shared/kit_needs.py",
     "shared/kit_releasecheck.py"
@@ -891,6 +918,7 @@
    "named": [
     "shared/bin/kit-comments",
     "shared/bin/kit-derive",
+    "shared/bin/kit-plugin",
     "shared/bin/kit-vendors",
     "shared/kit_diagram.py",
     "shared/kit_opposed.py",
@@ -978,6 +1006,7 @@
   "text",
   "tgz",
   "tmp",
+  "toml",
   "txt",
   "venv",
   "waiting",

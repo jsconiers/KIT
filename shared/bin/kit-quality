@@ -34,7 +34,8 @@ across at least two reviews, within --days days. For each recurring one it propo
                                        owner to approve
 
 Proposals already in either file, or already covered by a lesson (each proposal carries a
-"quality-key" marker), aren't proposed again. It also writes briefs/quality.json: findings by
+"quality-key" marker), aren't proposed again, nor is one you turned down by deleting it:
+briefs/quality-proposed.json keeps the key of each (take a key out to have it proposed again). It also writes briefs/quality.json: findings by
 month, category, severity, and template, and the recurring list, for the weekly review and the
 metrics page.
 
@@ -51,6 +52,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_radar as kr  # noqa: E402
+import kit_ledger  # noqa: E402
 import kit_save  # noqa: E402  (a whole file in one step: a stop halfway leaves the old one; 1.9.8)
 import kit_day  # noqa: E402
 
@@ -58,6 +60,7 @@ CATEGORIES = ("template", "style", "source", "risk", "precedent", "grammar", "ac
 SEVERITIES = ("critical", "major", "minor")
 BRIEFS = kr.KIT / "briefs"
 LESSONS = kr.KIT / "lessons"
+PROPOSED = BRIEFS / "quality-proposed.json"      # {"keys": {a proposal's key: the day it was first proposed}}
 # The red team, threat modeler, and standards checker save a copy of each note in reviews/ too.
 COPIES = re.compile(r"-(?:red-team|threat-model|standards-check)-v\d+", re.I)
 
@@ -200,8 +203,16 @@ def template_text(p, today):
     )
 
 
+def proposed():
+    """The list of what was proposed before (1.10.2): a proposal you turned down by deleting it came back every week. A damaged list stops."""
+    d = kit_ledger.load(PROPOSED, {"keys": {}}, desk="kit-quality")
+    if not isinstance(d.get("keys"), dict):
+        sys.exit(f"kit-quality: {PROPOSED} has no list of keys, so what was turned down can't be told. It's kept as it is, and nothing was proposed")
+    return d
+
+
 def known_keys():
-    keys = set()
+    keys = set(proposed()["keys"])
     for f in [BRIEFS / "pending-lessons.md", BRIEFS / "pending-template-changes.md"] + sorted(LESSONS.glob("*.md")):
         if f.exists():
             keys |= set(re.findall(r"quality-key:\s*([^\s>]+)", f.read_text(errors="ignore", encoding="utf-8")))
@@ -278,6 +289,8 @@ def main(argv):
         return 0
 
     BRIEFS.mkdir(parents=True, exist_ok=True)
+    was = proposed()
+    fresh = {k: today.isoformat() for k in sorted(known | {p["key"] for p in new}) if k not in was["keys"]}
     if new:
         append(BRIEFS / "pending-lessons.md",
                "# Proposed lessons\n\nFrom recurring review findings (kit-quality). Each needs the owner's "
@@ -287,6 +300,9 @@ def main(argv):
                "# Proposed template changes\n\nFrom recurring review findings (kit-quality). The template's "
                "owner approves, changes, or rejects each.\n",
                [template_text(p, today) for p in new])
+    if fresh:
+        was["keys"].update(fresh)
+        kit_ledger.save(PROPOSED, was, desk="kit-quality")
     kit_save.text(BRIEFS / "quality.json", json.dumps(summary, indent=2) + "\n")
     print("kit-quality: wrote briefs/quality.json" + (", pending-lessons.md, pending-template-changes.md" if new else ""))
     return 0

@@ -116,6 +116,9 @@ if [ "${KITMAIL_APP:l}" = "outlook" ]; then
   exit $?
 fi
 /usr/bin/open -W -n -g --stdout "$out" --stderr "$err" "$APP" --args "$@" 2>"$oerr"
-if [ ! -s "$out" ] && [ ! -s "$err" ]; then cat "$oerr" >&2; exit 1; fi
+if [ ! -s "$out" ] && [ ! -s "$err" ]; then
+  [ -s "$oerr" ] && cat "$oerr" >&2 || print -u2 "kitmail: KitMail ended without an answer; try again"
+  exit 1
+fi
 cat "$out"
 if [ -s "$err" ]; then cat "$err" >&2; exit 1; fi

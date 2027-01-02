@@ -79,7 +79,7 @@ grep -q "start eod (kit-wrap, no model)" "$LOG" && [ ! -f "$S/claude-args.txt" ]
 grep -q "== delivered" "$LOG" && [ -f "$KIT/.install/logs/$(date +%Y-%m-%d).eod.done" ] && ! grep -q "start morning" "$LOG" \
   && ok "eod: delivered, marked done, and no morning brief" || bad "eod delivered"
 fresh; FAKE_WRAP_FAIL=1 run eod
-grep -q "end-of-day wrap didn't finish (rc=2)" "$KIT/.install/logs/failure-eod.txt" 2>/dev/null && grep -q "sent failure notice" "$LOG" \
+grep -q "end-of-day wrap didn't finish (rc=2)" "$KIT/.install/logs/failure-eod.txt" 2>/dev/null && grep -q "the failure notice couldn't be sent, and is only in a file" "$LOG" \
   && ok "eod: a failed wrap sends a failure notice" || bad "eod failure"
 printf 'OUTLOOK_CHECK="off"\nCONNECTION_CHECK="off"\nEOD="off"\n' > "$M/config"
 fresh; run eod

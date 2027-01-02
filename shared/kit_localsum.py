@@ -173,9 +173,10 @@ def summarize(brief, config_text, kit=None, client_for=None, now=time.time):
             info["why"] = why
             return None, info
     try:
-        provider["timeout_seconds"] = min(float(provider.get("timeout_seconds", s["timeout"])), s["timeout"])
+        given = float(provider.get("timeout_seconds", s["timeout"]))
     except (TypeError, ValueError):               # "120s", or nothing: the setting's own limit (1.10)
-        provider["timeout_seconds"] = s["timeout"]
+        given = s["timeout"]
+    provider["timeout_seconds"] = given if 0 < given < s["timeout"] else s["timeout"]      # and 0 or less, which would fail at once (1.10.2)
     text = facts(brief, s["work"])
     if not text:
         info["why"] = "the brief had nothing to summarize"

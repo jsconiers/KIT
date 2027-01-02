@@ -11,7 +11,7 @@ from kit_author_base import (
     CHAPTER, Fail, RIGHTS, fmt, jload, opt, parse_day, slug, today, write,
 )
 from kit_author_books import books, checklist, find_book
-from kit_author_royalties import ledger
+from kit_author_royalties import ledger, other_money
 from kit_author_readers import readers_brief
 from kit_author_blurbs import blurbs_brief
 from kit_author_freeze import labelled
@@ -107,6 +107,14 @@ def quoted_before(text, at):
     return close[start + 1:-1]
 
 
+def goes_with(text, quote, start, end, before):
+    """Whether the quotation (a match) is the one the reference at START to END is for: it closes just BEFORE it or, when none does, it's the
+    first to open after it in the same sentence (1.10.2: every other quotation in the paragraph was passed over too)."""
+    if quote.end() <= start:
+        return not re.search(r"[\u201c\u201d\"]", text[quote.end():start]) and not re.search(r"[.!?]\s", text[quote.end():start])
+    return not before and not re.search(r"[\u201c\"]|[.!?]\s", text[end:quote.start()])
+
+
 def scan_rights(path, translation=""):
     """{"words", "default", "bible": {ABBR: {verses, refs, words, about}}, "items": [...]} from a manuscript."""
     import hashlib as _h
@@ -167,12 +175,12 @@ def scan_rights(path, translation=""):
             e["refs"] += 1
             e["words"] += qw
             e["about"] = e["about"] or about or quoted is None and not in_block
-            bible_spans.append((m.start(), m.end()))
-        if bible_spans:
+            bible_spans.append((m.start(), m.end(), quoted is not None))
+        if bible_spans and in_block:
             continue
         for m in re.finditer(r"[\u201c\"]([^\u201c\u201d\"]{40,}?)[\u201d\"]", text):
             q = m.group(1)
-            if words_in(q) < 25:
+            if words_in(q) < 25 or any(goes_with(text, m, *x) for x in bible_spans):
                 continue
             after = text[m.end():m.end() + 70]
             att = re.match(r"^\s*[\u2014\u2013-]+\s*([^.;\u201c\"]{3,60})", after)
@@ -465,9 +473,10 @@ def cmd_brief(argv):
             cl = checklist(b)
             lines.append(f"Launching {fmt(b['launch'])}: {b['title']} (checklist {sum(1 for x in cl if x[4])} of {len(cl)})")
         last = (today().replace(day=1) - dt.timedelta(days=1)).strftime("%Y-%m")
-        rows = [r for r in ledger()["rows"] if r["month"] == last and r["currency"] == "USD"]
-        if rows:
-            lines.append(f"Royalties, {dt.datetime.strptime(last, '%Y-%m'):%B}: ${sum(r['royalty'] for r in rows):,.2f} "
+        month = [r for r in ledger()["rows"] if r["month"] == last]
+        rows = [r for r in month if r["currency"] == "USD"]
+        if month:
+            lines.append(f"Royalties, {dt.datetime.strptime(last, '%Y-%m'):%B}: ${sum(r['royalty'] for r in rows):,.2f}{other_money(month)} "
                          f"(kit-author royalties)")
     lines += readers_brief(mode)
     lines += blurbs_brief(mode)

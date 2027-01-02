@@ -36,6 +36,7 @@ import kit_logs  # noqa: E402
 import kit_arch as ka  # noqa: E402
 import kit_day  # noqa: E402
 import kit_save  # noqa: E402
+import kit_width  # noqa: E402
 
 PER_SECTION = 10
 SECTIONS = [
@@ -251,7 +252,7 @@ def main(argv):
         return 0
     text = render(a.name, a.alias, found, missing, root, feaf)
     if not a.write:
-        print(text, end="")
+        print("\n".join(kit_width.fit([text])), end="")
         return 0
     dest = root / "artifacts" / slug(a.project or a.name) / f"profile-{slug(a.name)}.md"
     if dest.exists() and not a.force:

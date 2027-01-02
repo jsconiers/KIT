@@ -16,6 +16,7 @@ import datetime as dt
 import json
 import pathlib
 import re
+import sys
 
 import kit_archdocs as ad
 import kit_daily as kd
@@ -191,6 +192,8 @@ def cmd_promises(argv):
     if len(argv) != 1 or argv[0].startswith("--"):
         raise desk.Fail('kit-timeline promises DOCUMENT [--written DAY] [--on "go-live=14-Mar-2027"]... [--all] [--json]')
     blocks = ad.read(argv[0])
+    if doc.unkept(blocks):                                   # an owner's column can't be told in it (1.10.2)
+        print(f"kit-timeline: {doc.unkept(blocks)}", file=sys.stderr)
     units, heads, today = list(kg.units(blocks)), _heads(blocks), kd.today()
     base = desk.day_of(wrote, past=True) if wrote else written_on(blocks)
     events = event_days(units)

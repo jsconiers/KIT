@@ -127,6 +127,7 @@ def cmd_repair(hh, argv):
 # ------------------------------------------------------------------ which paint was it? (o108)
 def cmd_finish(hh, argv):
     on, frm, code = desk.opt(argv, "--on", ""), desk.opt(argv, "--from", ""), desk.opt(argv, "--code", "")
+    more = {k: " ".join(v.split())[:60] for k, v in ((k, desk.opt(argv, "--" + k)) for k in ("sheen", "formula", "batch")) if v}      # 1.10.2: what a can is matched by
     d = hh.load(bool(argv))
     rows = _rows(d, "finishes")
     if argv[:1] == ["remove"] and len(argv) == 2:
@@ -134,13 +135,13 @@ def cmd_finish(hh, argv):
         hh.save(d)
         return 0
     if len(argv) != 3:
-        raise desk.Fail('kit-household finish "ROOM" "WHAT" "WHICH" [--code "SW 7008"] [--on WHEN] [--from "the store"] | finish remove N   (finish "Hall" "walls" "Alabaster, eggshell")')
+        raise desk.Fail('kit-household finish "ROOM" "WHAT" "WHICH" [--code "SW 7008"] [--sheen eggshell] [--formula F] [--batch B] [--on WHEN] [--from "the store"] | finish remove N   (finish "Hall" "walls" "Alabaster, eggshell")')
     desk.no_secret(*argv)
     room, what = " ".join(argv[0].split())[:60], " ".join(argv[1].split())[:60]
     old = next((r for r in rows if (r["room"].lower(), r["what"].lower()) == (room.lower(), what.lower()) and not r.get("until")), None)
     if old:
         old["until"] = on or kd.today().isoformat()[:7]
-    r = _add(d, "finishes", {"room": room, "what": what, "which": " ".join(argv[2].split())[:120], "code": code[:40], "on": on[:20], "from": frm[:60], "until": ""})
+    r = _add(d, "finishes", {"room": room, "what": what, "which": " ".join(argv[2].split())[:120], "code": code[:40], "on": on[:20], "from": frm[:60], "until": "", **more})
     hh.save(d)
     print(f"{r['id']}. {room}, {what}: {r['which']}" + (f" ({code})" if code else "") + (f", {on}" if on else "") + (f". Before that: {old['which']}" if old else "") + ".")
     return 0
@@ -263,7 +264,7 @@ def cmd_storm(hh, argv):
     no_photo = [x for x in d["things"] if not x["photos"]]
     out = []
     for kind in STORM:
-        mine = [(f"{r['id']}. ", r["what"]) for r in rows if r["kind"] == kind] + [("", t + " (from what you own)") for t in own.get(kind, []) if not any(t.lower() in r["what"].lower() for r in rows)]
+        mine = [(f"{r['id']}. ", r["what"]) for r in rows if r["kind"] == kind] + [("", t + " (from what you own)") for t in own.get(kind, []) if not any(t.lower() in r["what"].lower() for r in rows if r["kind"] == kind)]
         if kind == "photograph" and no_photo:
             mine.append(("", f"the {desk.plural(len(no_photo), 'thing')} in your inventory with no photo, a room at a time (kit-household inventory)"))
         out += [(SAY[kind], pre, what) for pre, what in mine]
@@ -364,7 +365,7 @@ def _manual_line(x):
         war = f"; warranty to {_f(m['until'])}" + (f" ({left} days left)" if 0 <= left <= 90 else " (OVER)" if left < 0 else "") + (f": {m['terms']}" if m.get("terms") else "")
     elif m.get("terms"):
         war = f"; warranty: {m['terms']}"
-    need = (m.get("until") or x["maker"]) and not x["serial"]
+    need = (m.get("until") or m.get("terms") or x["maker"]) and not x["serial"]
     return f"{x['id']}. {x['thing']} ({x['room']})" + (f", {x['maker']}" if x["maker"] else "") + ": manual " + (has if has else "NOT KEPT") + war + ("; NO SERIAL NUMBER: a warranty claim asks for it" if need else "")
 
 
@@ -413,7 +414,7 @@ def cmd_leaving(hh, argv):
             for r in mine:
                 n = abs(r["mins"])
                 gap = f"{n // 1440}d" if n >= 1440 and not n % 1440 else f"{n // 60}h" if n >= 60 and not n % 60 else f"{n}m"
-                print(f"  {r['id']}. {r['what']}: {gap} {'before you fly' if r['mins'] < 0 else 'after ' + ('you leave' if way == 'out' else 'you land')}" + (" (only you)" if r["me"] else ""))
+                print(f"  {r['id']}. {r['what']}: {gap} {('before you fly' if way == 'out' else 'before you land') if r['mins'] < 0 else 'after ' + ('you leave' if way == 'out' else 'you land')}" + (" (only you)" if r["me"] else ""))
         print('With the flight, each gets its day and time: kit-household leaving --flight "2026-12-20 07:15" --back "2026-12-27 18:40"')
         return 0
     out_t = _when(flight, "--flight")

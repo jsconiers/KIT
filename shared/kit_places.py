@@ -135,6 +135,10 @@ def cmd(argv):
         raise desk.Fail(usage)
     h = host_of(argv[0])
     d = desk.load(path, "kit-privacy", {"rows": []}, True)
+    if sub == "remove" and not any(r.get("host") == h for r in d["rows"]):      # a mistyped one was called removed (1.10.2)
+        import difflib
+        near = difflib.get_close_matches(h, [str(r.get("host")) for r in d["rows"]], 1, .7)
+        raise desk.Fail(f"{h} isn't on your list, so nothing was changed" + (f". Did you mean {near[0]}?" if near else f"; it's still reachable ({ok(h)})" if ok(h) else ""))
     d["rows"] = [r for r in d["rows"] if r.get("host") != h]
     if sub == "allow":
         if own_network(h):

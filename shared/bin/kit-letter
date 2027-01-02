@@ -176,7 +176,15 @@ def main(argv):
         print(f"kit-letter: {e}", file=sys.stderr)
         return 1
     out = pathlib.Path(a.out).expanduser() if a.out else src.with_name(src.stem + ("-signed" if sig else "") + ".docx")
-    write_docx(out, document_xml, sig)
+    try:
+        write_docx(out, document_xml, sig)
+    except OSError as e:
+        try:
+            out.with_suffix(".tmp").unlink()
+        except OSError:
+            pass
+        print(f"kit-letter: couldn't write {out} ({e.strerror or e})", file=sys.stderr)
+        return 1
     note = f"signed with the {which} signature" if sig else ("room left for a pen signature" if marks else "no signature line")
     print(f"{out} ({note})")
     return 0

@@ -116,9 +116,17 @@ def cmd_now(argv):
             print(f"{desk.plural(len(half), 'job')} ended halfway ({', '.join(r['job'] for r in half[:3])}{' and more' if len(half) > 3 else ''}): {PROG} stopped")
     except ImportError:
         pass
-    n = next_start(jobs_now(), now)
-    if n:
-        print(f"Next: {n[1]}, {DAY3[n[0].weekday()]} {n[0]:%H:%M}.")
+    import kit_schedule
+    try:
+        rows = jobs_now()
+        n = next_start(rows, now)
+        if n:
+            print(f"Next: {n[1]}, {DAY3[n[0].weekday()]} {n[0]:%H:%M}.")
+        for j in rows:
+            if j.get("unread"):
+                print(f"Can't tell when it starts: {j['name']}: {j['unread']}.")
+    except kit_schedule.Stop as x:
+        print(f"Next: can't tell: {x}.")
     print(f"At once: {kit_pool.jobs(KIT)} (PARALLEL).")
     return 0
 
@@ -458,7 +466,11 @@ def cmd_missed(argv):
     want = argv.pop(0) if argv and not argv[0].startswith("-") else ""
     desk.done(argv, f"{PROG} missed [RUN --start]")
     now = kd.now() if hasattr(kd, "now") else dt.datetime.now()
-    rows = [r for r in kit_missed.missed(KIT, now) + kit_missed.cut_off(KIT, now) if not want or r["mode"] == want]
+    jobs = jobs_now()
+    rows = [r for r in kit_missed.missed(KIT, now, jobs) + kit_missed.cut_off(KIT, now, jobs) if not want or r["mode"] == want]
+    for j in jobs:
+        if j.get("unread"):
+            print(f"{PROG}: can't tell whether {j['name']} was missed: {j['unread']}", file=sys.stderr)
     for x in kit_missed.useful(KIT)[1]:
         print(f"{PROG}: {x}. Fix it with kit-settings.", file=sys.stderr)
     for r in rows:

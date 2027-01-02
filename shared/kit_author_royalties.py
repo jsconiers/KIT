@@ -47,7 +47,10 @@ def xlsx_sheets(path):
                 for c in row.iter(f"{m}c"):
                     t, v = c.get("t"), c.find(f"{m}v")
                     if t == "s" and v is not None:
-                        val = shared[int(v.text)]
+                        try:
+                            val = shared[int(v.text)]
+                        except (IndexError, TypeError, ValueError):
+                            raise Fail(f"{path.name} is damaged (cell {c.get('r')} names words that aren't in it); nothing was imported. Download the report again")
                     elif t == "inlineStr":
                         val = "".join(x.text or "" for x in c.iter(f"{m}t"))
                     else:
@@ -149,7 +152,8 @@ def parse_report(path, platform=None):
             out.append({"platform": plat, "month": month or "unknown", "title": str(cell(c_title)).strip()[:200],
                         "format": fmt_, "market": str(cell(c_mkt)).strip()[:40] or "all",
                         "currency": (str(cell(c_cur)).strip().upper() or "USD")[:5], "units": units,
-                        "royalty": num(cell(c_money)) or 0.0})
+                        "royalty": num(cell(c_money)) or 0.0,
+                        "unread": num(cell(c_money)) is None and str(cell(c_money)).strip().lower() not in ("", "-", "\u2013", "\u2014", "n/a", "na")})
     used = [s for s in sheets if s[2]]
     if any(f for _, f, _ in used):                  # per-format tabs: a combined or summary tab repeats them
         used = [s for s in used if s[1] or not COMBINED_SHEET.search(s[0])]
@@ -166,6 +170,15 @@ def ledger():
     d.setdefault("rows", [])
     d.setdefault("imports", [])
     return d
+
+
+def other_money(rows):
+    """What a dollar total leaves out: " and 12.00 EUR in other currencies", or ""."""
+    other = {}
+    for r in rows:
+        if r["currency"] != "USD":
+            other[r["currency"]] = other.get(r["currency"], 0.0) + r["royalty"]
+    return (" and " + ", ".join(f"{v:,.2f} {k}" for k, v in sorted(other.items())) + " in other currencies") if other else ""
 
 
 def covers(k, x):
@@ -222,6 +235,9 @@ def cmd_royalties(argv):
         usd = sum(a["royalty"] for k, a in agg.items() if k[5] == "USD")
         print(f"Imported {f.name} ({plat}): {len(agg)} total(s) for {', '.join(sorted(months))}; ${usd:,.2f} in USD"
               + (f"; replaced {replaced} earlier total(s) for those months" if replaced else "") + ".")
+        odd = [r for r in rows if r["unread"]]
+        if odd:                                    # it was kept as nothing without a word (1.10.2)
+            print(f"{len(odd)} row(s) had a royalty Kit couldn't read, counted as 0.00: " + "; ".join(f"{r['month']} {r['title']}" for r in odd[:5]) + (", ..." if len(odd) > 5 else ""))
         for word, some in (("Replaced", gone), ("Kept, because this report doesn't have them", stay)):
             if some:
                 print(f"{word}:\n" + "\n".join(row_line(x) for x in some[:12]) + (f"\n  and {len(some) - 12} more" if len(some) > 12 else ""))

@@ -324,7 +324,7 @@ def cmd_sweep(argv):
         if r["action"] == "delete" and prev.is_file():
             prev.unlink()                                   # the copy one save back still had them
         print(f"{r['desk']}: {desk.plural(len(gone), 'record')} {'archived' if r['action'] == 'archive' else 'deleted'}.")
-    plan.unlink()
+    plan.unlink(missing_ok=True)
     try:
         import kit_undo
         kit_undo.forget(*[r["file"] for r, _d, _g in todo if r["action"] == "delete"])

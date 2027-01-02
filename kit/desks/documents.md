@@ -110,3 +110,6 @@ missing, and changed, the numbers first. Never say what a clause means in law or
 **A passage half remembered, and what rests on what (1.10.1).** Words in the order he remembers them, and the document they're in: `kit-library passage "..."`.
 His marks looked for in a new edition: `kit-library marks OLD NEW`. A publication that leans on a document since withdrawn: `kit-library withdrawn
 FILE`. Before a table is printed without color: `kit-tables gray FILE`. Each lists and changes nothing; say what it couldn't read.
+
+**A report in the units of its time (1.10.2).** When a measure's definition changes, `kit-glossary measure add PROJECT "NAME" "DEFINITION" --since DATE`; `kit-glossary measure check PROJECT DOC`
+marks the comparisons that cross the change. Kit converts nothing, and the definitions are the owner's to give.

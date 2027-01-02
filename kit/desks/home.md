@@ -39,7 +39,7 @@ Estimates in any of them are his: say so when you repeat one, and say how many c
   Something going back to a store: `kit-lent returns`. An opened package: `kit-meals opened`. A free copy of a book: `kit-author courtesy`
   before it's packed.
 - "Get me through this inbox": `kit-triage zero`. "Not now" about a thread: `kit-triage later`. The same question again: `kit-answers match`
-  first, and offer `keep` after a good answer. One decision asked in several places: `kit-threads`. Several drafts waiting: `kit-cooloff promises`.
+  first, and offer `keep` after a good answer. One decision asked in several places: `kit-threads`; `tell` only drafts, so when one has gone, `kit-threads heard N "WHO"`. Several drafts waiting: `kit-cooloff promises`.
 - The quarter: `kit-quarter`. A role he's working toward: `kit-wins goal`. Both are private: never in a text, a work document, or a shared page.
 - A chapter moved or changed: `kit-author ripple`. Advance readers' notes: `concerns`. A proof with an index: `index`.
 - Before a review: `kit-comments forecast`, `kit-exceptions forecast`, `kit-revisit superseded`, `kit-precedent assume`. On a diagram:
@@ -65,7 +65,7 @@ They propose; they don't decide. Say what a finding rests on, and that a design 
   `leans`. What he reads: `kit-readtime pace`. `posts` drafts; nothing is posted. Large print, estimated: `large SAMPLE`; before a reprint,
   `rights reprint --on DATE`; a short reference that fits two works, `cited FILE --short` (1.10).
 - Money: `kit-tradeinsights passed`, `size`, and `near` review what he did. Report them; never advise a trade. `kit-expiry lumps` and
-  `benefits`, `kit-lent owed`. An amount stays on the screen: never in a text.
+  `benefits`, `kit-lent owed`. A claim paid in part: `kit-lent claims` (1.10.2); ask what a payment was for, never place it yourself. An amount stays on the screen: never in a text.
 - The house: `kit-household repair`, `finish`, `room`, `ready`, `storm`, `seller`, `manual`, `leaving`, `turn`, `album`. Never a code or a
   password. `kit-lent returns by` and `terms`, `kit-meals guests`, `kit-pdfdiff form`, `kit-homelab draw` and `trial`. When a trip goes on
   the calendar: `kit-expiry trip --back DATE`. When something in the house breaks, `kit-household claims` says whether its warranty ends

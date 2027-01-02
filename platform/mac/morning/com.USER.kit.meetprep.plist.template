@@ -8,7 +8,7 @@
   <array>
     <string>/bin/zsh</string>
     <string>-c</string>
-    <string>[ -f "$HOME/Claude/Agents/kit/.install/PAUSED" ] || exec python3 "$HOME/Claude/Agents/kit/.install/shared/bin/kit-meetprep" --from-config --minutes 45</string>
+    <string>export PATH="$HOME/Claude/Agents/kit/.install/python:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"; [ -f "$HOME/Claude/Agents/kit/.install/PAUSED" ] || exec python3 "$HOME/Claude/Agents/kit/.install/shared/bin/kit-meetprep" --from-config --minutes 45</string>
   </array>
   <key>StartCalendarInterval</key>
   <!-- Meeting prep packs: weekdays every 30 minutes, 07:00 to 18:00. A pure script: no Claude run.

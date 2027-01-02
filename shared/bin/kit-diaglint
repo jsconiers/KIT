@@ -684,7 +684,7 @@ def gather(paths):
                         if b"<mxfile" in head or b"<mxGraphModel" in head:
                             out.append(f)
                     except OSError:
-                        pass
+                        out.append(f)                      # lint_file says it couldn't be read (1.10.2)
         else:
             out.append(p)
     return out

@@ -108,6 +108,18 @@ class Page(html.parser.HTMLParser):
                 break
 
 
+def _outline_gone(css):
+    """Whether a rule takes the focus ring away with no :focus-visible rule for the same thing, or for everything, to put one back
+    (1.10.2: any :focus-visible on the page answered for all of them)."""
+    gone = re.compile(r"(?i)outline(?:-style)?\s*:\s*(?:0(?![.\d])|none)")
+    rules = [(re.split(r",(?![^()]*\))", s), body) for s, body in re.findall(r"([^{}]+){([^{}]*)}", re.sub(r"(?s)/\*.*?\*/", "", css))]
+    bare = lambda s: " ".join(re.sub(r":focus(?:-visible)?(?![\w-])", "", s).split()) or "*"  # noqa: E731
+    shown = {bare(s) for sels, body in rules for s in sels if re.search(r"(?<!not\():focus-visible", s)
+             and (not gone.search(body) or re.search(r"(?i)box-shadow|border|background", body))}
+    return any(gone.search(body) and ":focus:not(:focus-visible)" not in s and " ".join(s.split()) != "main h2:focus" and not {bare(s), "*"} & shown
+               for sels, body in rules for s in sels)
+
+
 def check(text):
     p = Page()
     p.feed(text)
@@ -130,7 +142,6 @@ def check(text):
     for line, fid, tag in p.fields:
         if fid not in p.labels:
             out.append((line, f"a field with no label (<{tag}>)"))
-    if re.search(r"outline\s*:\s*(0|none)", re.sub(r"[^{}]*:focus:not\(:focus-visible\)[^}]*}|main h2:focus{outline:none}", "", p.css)) \
-            and ":focus-visible" not in p.css:
+    if _outline_gone(p.css):
         out.append((1, "the outline that shows where the keyboard is has been taken away"))
     return sorted(set(out))

@@ -410,7 +410,7 @@ def main(argv):
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
     month = a.month or kd.today().strftime("%Y-%m")
-    if not re.fullmatch(r"\d{4}-\d{2}", month):
+    if not re.fullmatch(r"(?!0000)\d{4}-(0[1-9]|1[0-2])", month):
         ap.error("--month is YYYY-MM")
     res = build(month, a.agent)
     print(json.dumps(res, indent=2) if a.json else render(res), end="\n" if a.json else "")

@@ -1,5 +1,7 @@
 # Kit's run settings. Copy to ~/Claude/Agents/kit/.install/shared/morning/config and edit.
-OWNER_NAME="Alex"
+
+# What Kit calls you, everywhere. The installer writes your name here when there's none: KIT_OWNER, or your account's first name.
+OWNER_NAME=""
 
 # How the morning brief and weekly review reach you (shared/deliver.py), space-separated, any of:
 #   local           desktop notification with the first lines, plus a dashboard rebuild (default)
@@ -446,6 +448,10 @@ ASK_A_DAY="3"
 # On battery, the library's nightly index and the restore rehearsal wait for the charger (kit-power; 1.8.48). The brief,
 # your texts, the to-do sync, and the backup itself never wait. "off" lets everything run.
 POWER_SAVER="on"
+# The lab's night shift (kit-homelab night; 1.10.2): slow jobs you've queued, which `kit-homelab night run` starts only inside
+# LAB_NIGHT_HOURS. Off unless you say "on", and no schedule of Kit's starts it.
+LAB_NIGHT="off"
+LAB_NIGHT_HOURS="22:00-06:00"
 # The free space to keep, and how many days ahead the brief warns that it's running short (kit-storage; 1.8.48).
 STORAGE_RESERVE_GB="25"
 STORAGE_WARN_DAYS="45"

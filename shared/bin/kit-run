@@ -48,7 +48,7 @@ What isn't at parity with Claude Code: see shared/KIT-RUN.md. Treat output as a 
 import argparse
 import datetime as dt
 import difflib
-
+import inspect
 import json
 import os
 import pathlib
@@ -325,6 +325,12 @@ def skill_dirs(cfg):
     return dirs
 
 
+def plugin_names(parts):
+    """The folders a plugin's skill is under, whole names only (1.10.2: "foo" was found in foo-extra): PLUGIN/skills or
+    PLUGIN/VERSION/skills. In Claude Code's cache/ and marketplaces/, the marketplace's own name isn't a plugin's."""
+    return parts[2:] if parts[:1] in (("cache",), ("marketplaces",)) and len(parts) > 2 else parts
+
+
 def find_skill(cfg, name):
     if not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", name or "") or ".." in name:
         raise Refused(f"'{name}' isn't a valid skill name")
@@ -336,7 +342,7 @@ def find_skill(cfg, name):
     plugins = pathlib.Path(os.path.expanduser((cfg.get("skills") or {}).get("plugins_dir") or "~/.claude/plugins"))
     if plugins.is_dir():
         for p in sorted(plugins.glob(f"**/skills/{skill}/SKILL.md"))[:50]:
-            if not plugin or f"/{plugin}/" in str(p) or plugin in str(p):
+            if not plugin or plugin in plugin_names(p.relative_to(plugins).parts[:-3]):
                 return p.parent
     raise Refused(f"no skill named '{name}'")
 
@@ -466,7 +472,12 @@ class Tools:
             raise Refused(f"connector tool '{name}' isn't allowed for agent {self.agent}")
         if name not in self.allowed:
             raise Refused(f"tool '{name}' isn't allowed for agent {self.agent}")
-        text = getattr(self, "t_" + name)(**(args or {}))
+        tool = getattr(self, "t_" + name)
+        try:
+            inspect.signature(tool).bind(**(args or {}))
+        except TypeError as e:                 # the arguments are wrong; a TypeError inside the tool is a fault of ours (1.10.2)
+            raise Refused(str(e))
+        text = tool(**(args or {}))
         return text, {"output": text[:2000]}
 
     def t_read_file(self, path):
@@ -740,10 +751,10 @@ def handle_call(c, tools, hooks, approver, audit):
     t0 = time.time()
     try:
         text, response = tools.call(name, args)
-    except (Refused, TypeError) as e:
+    except Refused as e:
         audit("tool", tool=name, args=args, decision="deny", reason=str(e))
         return reply(f"[tool {name} refused: {e}]", True)
-    except (ToolFailed, OSError, subprocess.SubprocessError) as e:
+    except (ToolFailed, OSError, subprocess.SubprocessError, TypeError) as e:
         audit("tool", tool=name, args=args, decision="allow", outcome="failed", reason=str(e)[:300])
         hooks.run("PostToolUseFailure", hook_tool, tool_input=args, tool_use_id=tid, error=str(e)[:2000],
                   is_interrupt=False, duration_ms=int((time.time() - t0) * 1000), **extra)

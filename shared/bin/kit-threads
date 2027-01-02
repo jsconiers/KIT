@@ -9,7 +9,10 @@ the answers side by side, says where they conflict and who decides, and keeps th
   kit-threads N                             one: every answer, in order, and where they conflict (dates, amounts, counts, yes and no)
   kit-threads settle N "THE OUTCOME"        decided. The conversations that heard something else are named, to be told
   kit-threads recorded N "PLACE"            it's written down there; when every place has it, the request closes
-  kit-threads tell N                        a draft for each conversation that heard something else. Never sent
+  kit-threads tell N                        a draft for each conversation that heard something else. Never sent, and a draft isn't counted
+                                            as told
+  kit-threads heard N "WHO"|all             you sent it, or told them yourself: only then do they count as told (1.10.2). WHO is the person
+                                            or the conversation
   kit-threads unanswered FILE|-             a request of yours with several parts, and which are still open after the replies (1.9.5). FILE is
                                             the thread as kitmail prints it; it goes by words, and nothing is kept
   kit-threads no "THE REQUEST" --why "THE REASON YOU GAVE" [--to WHO] [--on DAY] | no | no like "IT, IN NEW WORDS" | no N drop
@@ -62,10 +65,21 @@ def clashes(r):
     return [(a[0], b[0], d) for i, a in enumerate(rows) for b in rows[i + 1:] for d in [kp.differ(a[1], b[1])] if d]
 
 
+def drafted(c):
+    """The day a draft was made for this conversation, or "". 1.10.1 and before called a draft "told", and never knew whether it went."""
+    return "" if c.get("heard") else c.get("drafted") or c.get("told") or ""
+
+
+def forget(c):
+    """A newer answer, or a newer outcome: what was drafted or sent before is no longer the last word."""
+    for k in ("told", "drafted", "heard"):
+        c.pop(k, None)
+
+
 def off(r):
-    """The conversations whose answer isn't the outcome's, or that never had one."""
+    """The conversations whose answer isn't the outcome's, or that never had one, until you say they've heard."""
     want = kp.facts(r["outcome"], dt.date.fromisoformat(r["settled"]))
-    return [c for c in r["links"] if not c.get("told") and (not c["said"] or kp.differ(kp.facts(c["said"], dt.date.fromisoformat(c["on"])), want))]
+    return [c for c in r["links"] if not c.get("heard") and (not c["said"] or kp.differ(kp.facts(c["said"], dt.date.fromisoformat(c["on"])), want))]
 
 
 def cmd_new(argv):
@@ -91,7 +105,10 @@ def cmd_link(argv):
         raise desk.Fail(f'{PROG} link N "THE CONVERSATION" --with WHO [--said "..."] [--on DAY]')
     d = load(True)
     r, title = one(d, argv[0]), " ".join(argv[1:]).strip()
-    x = next((c for c in r["links"] if kd.norm_subject(c["title"]) == kd.norm_subject(title) and (not who or c["with"].lower() == who.lower())), None)
+    fits = [c for c in r["links"] if kd.norm_subject(c["title"]) == kd.norm_subject(title) and (not who or c["with"].lower() == who.lower())]
+    if len(fits) > 1:                                    # it went to the first of them, over that person's own answer (1.10.2)
+        raise desk.Fail(f"{len(fits)} conversations have that subject: say whose answer it is with --with ({', '.join(c['with'] for c in fits)}), or --with somebody new")
+    x = fits[0] if fits else None
     if x is None:
         if not who:
             raise desk.Fail("--with WHO")
@@ -99,7 +116,7 @@ def cmd_link(argv):
         r["links"].append(x)
     if said:
         x.update(said=said[:600], on=desk.day_of(on, past=True).isoformat() if on else kd.today().isoformat())
-        x.pop("told", None)
+        forget(x)
     desk.save(DATA, d, PROG)
     got = clashes(r)
     print(f"Linked: {x['title']} ({x['with']})." + (f" {desk.plural(len(got), 'conflict')} now: {PROG} {r['id']}" if got else ""))
@@ -116,7 +133,8 @@ def cmd_show(argv):
         print(f"  Conflict, {'; '.join(diff)}: {a['with']} in {kd.clip(a['title'], 40)}, {b['with']} in {kd.clip(b['title'], 40)}")
     if r["settled"]:
         for c in off(r):
-            print(f"  Tell {c['with']} ({kd.clip(c['title'], 50)}): " + ("they heard something else" if c["said"] else "they haven't had an answer"))
+            print(f"  Tell {c['with']} ({kd.clip(c['title'], 50)}): " + ("they heard something else" if c["said"] else "they haven't had an answer")
+                  + (f". Drafted {when(drafted(c))}; once it has gone: {PROG} heard {r['id']} \"{c['with']}\"" if drafted(c) else ""))
     left = [x["where"] for x in r["record"] if not x["done"]]
     if left:
         print("  Still to record: " + "; ".join(left))
@@ -128,7 +146,14 @@ def cmd_settle(argv):
         raise desk.Fail(f'{PROG} settle N "THE OUTCOME"')
     d = load(True)
     r = one(d, argv[0])
-    r.update(outcome=" ".join(argv[1:])[:600], settled=kd.today().isoformat())
+    outcome = " ".join(argv[1:])[:600]
+    if r["settled"] and outcome != r["outcome"]:         # whoever was told heard the old outcome
+        r["closed"] = ""
+        for c in r["links"]:
+            if c.get("heard"):
+                c.update(said=r["outcome"], on=c["heard"])
+            forget(c)
+    r.update(outcome=outcome, settled=kd.today().isoformat())
     close(r)
     desk.save(DATA, d, PROG)
     tell, left = off(r), [x["where"] for x in r["record"] if not x["done"]]
@@ -160,19 +185,48 @@ def cmd_tell(argv):
     r = one(d, " ".join(argv))
     if not r["settled"]:
         raise desk.Fail(f'it isn\'t settled yet: {PROG} settle {r["id"]} "THE OUTCOME"')
-    who = off(r)
+    who, made = off(r), []
     if not who:
         print("Everyone heard the outcome.")
         return 0
     for i, c in enumerate(who, 1):
+        if drafted(c):
+            continue
         text = (f"To: {c['with']}\nSubject: Re: {c['title']}\n\nHello {c['with'].split()[0]},\n\n"
                 + (f"An update on {r['what']}. On {when(c['on'])} you heard: \"{c['said']}\" That has changed.\n\n" if c["said"] else f"You asked about {r['what']}. It's decided now.\n\n")
                 + f"The decision: {r['outcome']}\n\nThat replaces anything said earlier. If it causes you trouble, tell me and I'll take it back to {r['decides']}.\n")
         print(f"Drafted for {c['with']}: {desk.draft('thread-%d-%d-%s' % (r['id'], i, kd.slug(c['with'], 24)), text)}")
-        c["told"] = kd.today().isoformat()
+        c["drafted"] = kd.today().isoformat()
+        made.append(c)
+    desk.save(DATA, d, PROG)
+    for c in who:
+        if c not in made:
+            print(f"Already drafted for {c['with']}, {when(drafted(c))}: {kd.clip(c['title'], 50)}. Kit doesn't know whether it went.")
+    print(("Drafts only; you send them. " if made else "") + f"When one has gone: {PROG} heard {r['id']} \"{who[0]['with']}\"" + (f", or {PROG} heard {r['id']} all" if len(who) > 1 else ""))
+    return 0
+
+
+def cmd_heard(argv):
+    if len(argv) < 2:
+        raise desk.Fail(f'{PROG} heard N "WHO"|all')
+    d = load(True)
+    r, name = one(d, argv[0]), " ".join(argv[1:]).strip()
+    if not r["settled"]:
+        raise desk.Fail(f'it isn\'t settled yet: {PROG} settle {r["id"]} "THE OUTCOME"')
+    who = off(r)
+    if name.lower() != "all":
+        key = name.lower()
+        who = [c for c in who if c["with"].lower() == key] or [c for c in who if kd.norm_subject(c["title"]) == kd.norm_subject(name)] or [c for c in who if key in c["with"].lower().split()]
+        if len(who) > 1:
+            raise desk.Fail(f"{name} fits more than one: give the conversation instead ({'; '.join(c['title'] + ', ' + c['with'] for c in who)})")
+        if not who:
+            raise desk.Fail(f"nobody still to tell goes by {name}: {PROG} {r['id']}")
+    for c in who:
+        c["heard"] = c["told"] = kd.today().isoformat()       # "told" as well, which is the word 1.10.1 reads
     close(r)
     desk.save(DATA, d, PROG)
-    print("Drafts only; you send them.")
+    left = off(r)
+    print((f"They've heard: {', '.join(c['with'] for c in who)}." if who else "Everyone had heard.") + (f" Still to tell: {', '.join(c['with'] for c in left)}." if left else "") + (" That request is closed." if r["closed"] else ""))
     return 0
 
 
@@ -235,6 +289,6 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if args and args[0].isdigit():
         args = ["show"] + args
-    sys.exit(desk.run(PROG, __doc__, {"new": cmd_new, "link": cmd_link, "show": cmd_show, "settle": cmd_settle, "recorded": cmd_recorded, "tell": cmd_tell,
+    sys.exit(desk.run(PROG, __doc__, {"new": cmd_new, "link": cmd_link, "show": cmd_show, "settle": cmd_settle, "recorded": cmd_recorded, "tell": cmd_tell, "heard": cmd_heard,
                                       "brief": cmd_brief, "drop": cmd_drop, "unanswered": cmd_unanswered, "no": cmd_no,
                                       "joined": more("joined"), "woke": more("woke"), "copy": more("copy"), "told": more("told"), "actions": more("actions")}, cmd_list, args))

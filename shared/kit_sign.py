@@ -106,11 +106,22 @@ def sign(path, out=None, how="", pass_env=None, pass_keychain=None):
     the detached DER signature to OUT (PATH.sig). Returns OUT."""
     path = pathlib.Path(path)
     out = pathlib.Path(out) if out else path.with_name(path.name + ".sig")
+    tmp_out = out.with_name(out.name + ".part")
+    try:
+        _sign(path, tmp_out, how, pass_env, pass_keychain)
+        os.replace(tmp_out, out)
+    except BaseException:
+        if tmp_out.exists():                                 # a failed signing leaves nothing that looks like a signature (1.10.2)
+            tmp_out.unlink()
+        raise
+    return out
+
+
+def _sign(path, tmp_out, how, pass_env, pass_keychain):
     kind, _, arg = (how or "").partition(":")
     kind = kind.strip().lower()
     if not arg:
         raise SignError("say how to sign: pem:CERT.pem,KEY.pem, p12:FILE.p12, keychain:NAME, or windows:THUMBPRINT")
-    tmp_out = out.with_name(out.name + ".part")
     if kind in ("pem", "p12"):
         ossl = openssl()
         if not ossl:
@@ -188,8 +199,6 @@ def sign(path, out=None, how="", pass_env=None, pass_keychain=None):
         raise SignError(f"unknown way to sign {kind!r}: pem, p12, keychain, or windows")
     if not tmp_out.exists() or tmp_out.stat().st_size == 0:
         raise SignError("no signature was written")
-    os.replace(tmp_out, out)
-    return out
 
 
 def _ps_lit(p):

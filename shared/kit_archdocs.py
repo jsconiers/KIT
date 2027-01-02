@@ -196,7 +196,7 @@ def cmd_assumptions(argv):
         have = [kp.words(r["what"]) for r in desk.load(path, prog, {"rows": []})["rows"]]
         got = [(b.where, " ".join(b.text.split())) for b in read(argv[0]) if b.kind in ("para", "row", "cell") and (re.search(r"(?i)assumption", b.section or "") and len(b.text.split()) > 4
                                                                                                                 or re.search(r"(?i)\b(?:we assume|it is assumed|assumes? that|assuming)\b", b.text))]
-        new = [(w, t) for w, t in dict.fromkeys(got) if not any(len(kp.words(t) & h) >= max(2, .6 * min(len(h), len(kp.words(t)))) for h in have if h)]
+        new = [(w, t) for w, t in dict.fromkeys(got) if not any(len(kp.words(t) & h) >= max(min(2, len(h)), .6 * min(len(h), len(kp.words(t)))) for h in have if h)]
         for w, t in new:
             print(f"  {w}: {kd.clip(t, 160)}")
         print(f"{desk.plural(len(got), 'assumption')} in {pathlib.Path(argv[0]).name}, {len(new)} not in the register." + (f' Add one: {prog} assumptions add "..." --owner ROLE --in "{pathlib.Path(argv[0]).stem}"' if new else ""))

@@ -34,6 +34,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_save  # noqa: E402
+import kit_width  # noqa: E402
 import kit_models as km  # noqa: E402  (shared/kit_models.py)
 
 KIT = km.KIT
@@ -76,12 +77,14 @@ def cmd_show(args):
     where = cfg["_path"] or "no models.json (built-in default, opus)"
     print(f"Model config: {where}; default_profile: {cfg.get('default_profile', 'not set')}\n")
     width = max([len(n) for _, n, _ in rows] + [5])
+    said, lines = [], []
     for kind, name, r in rows:
         label = name if kind == "agent" else f"run:{name}"
         prof = r["profile"] or "-"
-        print(f"  {label:<{width + 4}} {r['model']:<16} {prof:<10} {r['source']}")
-        for note in r["notes"]:
-            print(f"  {'':<{width + 4}} note: {note}")
+        said.append((label, r["model"], prof, "; ".join([r["source"]] + [f"note: {x}" for x in r["notes"]])))
+        lines += [f"  {label:<{width + 4}} {r['model']:<16} {prof:<10} {r['source']}"] + [f"  {'':<{width + 4}} note: {x}" for x in r["notes"]]
+    if lines:
+        print("\n".join(kit_width.lay(("For", "Model", "Profile", "From"), said, lines)))
     return 0
 
 

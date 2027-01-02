@@ -166,7 +166,13 @@ def cmd_stale(argv):
             docs.append(_file(p, written))
     else:
         d = desk.kit() / "briefs" / "drafts"
-        docs += [_file(p) for p in (sorted(d.glob("*.md")) + sorted(d.glob("*.txt")) if d.is_dir() else []) if p.stat().st_size < 200_000]
+        for p in sorted(d.glob("*.md")) + sorted(d.glob("*.txt")) if d.is_dir() else []:
+            try:
+                docs += [_file(p)] if p.stat().st_size < 200_000 else []
+            except FileNotFoundError:             # taken away since the folder was listed
+                continue
+            except OSError:
+                bad += 1
         for h in kit_cooloff.held():
             try:
                 docs.append((f"held draft {h.get('id', '')}: {kd.clip(str(h.get('subject') or ''), 50)}", dt.date.fromisoformat(str(h.get("held_at", ""))[:10]), held_text(h)))

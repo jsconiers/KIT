@@ -453,6 +453,7 @@ def packet(proj, adr):
                       "signed_by": sorted({r["role"] for r in signed}),
                       "signed_hash_matches": bool(f and signed and any(r["sha256"] == digest for r in signed)),
                       "edited_since": bool(f and signed and all(r["sha256"] and r["sha256"] != digest for r in signed)),
+                      "unmatched": bool(f) and any(not r["sha256"] for r in signed) and not any(r["sha256"] == digest for r in signed),
                       "known": bool(files or [r for r in rows if r["document"].lower() == doc.lower()]
                                     or DOC_KIND.search(doc))})
     for rel, row in MINUTES_MARK.findall(text):
@@ -479,15 +480,17 @@ def packet(proj, adr):
             gaps.append(f"{label} has no sign-off")
         elif c["edited_since"]:
             gaps.append(f"{label} was edited after it was signed off (its SHA-256 doesn't match the ledger)")
+        elif c["unmatched"]:                    # a row added by hand (1.10.2)
+            gaps.append(f"{label} has a sign-off with no SHA-256, so the file there now can't be matched to what was signed")
         missing = [x for x in required if x.lower() not in {y.lower() for y in c["signed_by"]}]
         if c["signed_by"] and missing:
             gaps.append(f"{label} still needs: {', '.join(missing)}")
     if not [c for c in cited if c["kind"] == "document"]:
         gaps.append("the ADR cites no document version (name it as \"<document> v<version>\")")
-    rv = verdicts(proj)
+    rv, unread = verdicts(proj), ""
     if not rv or rv.get("unread"):
         gaps.append("the review verdicts couldn't be read: " + ((rv or {}).get("unread") or "no answer") + " (kit-review-loop)")
-        rv = None
+        unread, rv = (rv or {}).get("unread") or "no answer", None
     elif rv.get("verdict") != "ready":
         gaps.append(f"the review loop says: {rv.get('headline')}")
     dis = sorted(proj.glob("review-disagreements-*.md"))
@@ -497,7 +500,7 @@ def packet(proj, adr):
     return {"adr": rel_to_project(adr, proj) if proj in adr.parents else str(adr), "title": title,
             "adr_sha256": sha256(adr), "status": status, "decided": fields.get("date decided", ""),
             "decided_by": fields.get("decided by", ""), "decision": sections.get("decision", ""),
-            "cited": cited, "verdicts": rv, "disagreements": dis[-1].name if dis else "",
+            "cited": cited, "verdicts": rv, "verdicts_unread": unread, "disagreements": dis[-1].name if dis else "",
             "signoffs": ledger_rows, "required": required, "gaps": gaps}
 
 
@@ -514,7 +517,8 @@ def packet_md(proj, pk):
     for c in pk["cited"]:
         sig = ", ".join(c["signed_by"]) if c["signed_by"] else ("n/a" if c["kind"] == "minutes" else "nobody")
         if c["kind"] == "document" and c["signed_by"]:
-            sig += " (the file matches)" if c["signed_hash_matches"] else " (edited since)" if c["edited_since"] else ""
+            sig += " (the file matches)" if c["signed_hash_matches"] else " (edited since)" if c["edited_since"] else \
+                " (no SHA-256, so not matched to the file)" if c["unmatched"] else ""
         ver = c["version"] if c["kind"] == "minutes" else "v" + c["version"]
         out.append(f"| {cell(c['document'])} | {ver} | {cell(c['file']) or 'not in the project'} | "
                    f"{c['sha256'] or '-'} | {cell(sig)} |")
@@ -532,7 +536,7 @@ def packet_md(proj, pk):
         if pk["disagreements"]:
             out.append(f"- Reviewer disagreements: {pk['disagreements']}")
     else:
-        out.append("- none found (kit-review-loop has no notes for this project)")
+        out.append(f"- could not be read: {pk['verdicts_unread']} (kit-review-loop)")
     out += ["", "## The sign-offs of the cited documents", ""]
     if pk["signoffs"]:
         out += ["| Date | Document | Version | Approved by (role) | How | SHA-256 |", "|---|---|---|---|---|---|"]

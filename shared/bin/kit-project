@@ -39,6 +39,7 @@ import argparse
 import os
 import pathlib
 import re
+import shutil
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))      # shared/, where Kit's one today is (1.9.9)
 import kit_day  # noqa: E402
@@ -118,9 +119,16 @@ def main(argv):
         print("Nothing was written. Add --yes to create it.")
         return 0
     proj.mkdir(parents=True)
-    for f in folders:
-        (proj / f).mkdir()
-    kit_save.text(proj / "README.md", readme)
+    try:
+        for f in folders:
+            (proj / f).mkdir()
+        kit_save.text(proj / "README.md", readme)
+    except BaseException as e:                 # made by this run, so this run takes it away: the next one would refuse it (1.10.2)
+        shutil.rmtree(proj, ignore_errors=True)
+        if not isinstance(e, OSError):
+            raise
+        print(f"kit-project: {proj} couldn't be finished ({e}); what was made of it is gone, so run this again", file=sys.stderr)
+        return 1
     print("kit-project: done. To undo, delete the folder.")
     return 0
 

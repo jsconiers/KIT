@@ -60,6 +60,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))      # shared/, where Kit's one today is (1.9.9)
 import kit_args  # noqa: E402
 import kit_day  # noqa: E402
+import kit_width  # noqa: E402
 import kit_save  # noqa: E402
 
 HOME = pathlib.Path.home()
@@ -110,6 +111,9 @@ def ensure_config():
 def write(changes):
     """changes: {KEY: value or None}. Replaces a key's line in place, appends new keys, and
     removes keys set to None. Comments and everything else are kept."""
+    for k, v in changes.items():
+        if re.search(r'["\r\n]', str(v or "")):       # it would be read back cut short (1.10.2)
+            sys.exit(f"{k} can't hold a double quote or a line break; nothing was changed")
     ensure_config()
     lines = CONFIG.read_text(encoding="utf-8").splitlines()
     done = set()
@@ -545,8 +549,8 @@ def cmd_desks(args):
     for title, part in (("Your own desks", yours), ("Kit's", kits)):
         if part:
             print(f"{title}:")
-            for r in part:
-                print("  " + desk_line(r))
+            lines = ["  " + desk_line(r) for r in part]
+            print("\n".join(kit_width.lay(None, [x.split(None, 1) for x in lines], lines)))
     hidden = len(rows) - len(yours) - len(kits)
     if hidden:
         print(f"{hidden} more of Kit's are on with nothing to say lately (--all).")

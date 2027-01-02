@@ -18,6 +18,7 @@ import kit_daily as kd
 import kit_desk as desk
 
 BUYS = "purchases.json"
+CLOCK = re.compile(r"(?:[01]?\d|2[0-3]):[0-5]\d")
 
 
 def setting(key, default):
@@ -242,7 +243,7 @@ def cmd_satout(ti, argv):
         argv.pop(0)
         day = desk.day_of(argv.pop(0), past=True) if argv else kd.today()
         desk.done(argv, 'kit-tradeinsights satout add [DAY] [--why TEXT] [--stopped HH:MM] [--would "breakout +120"]...')
-        if at and not re.fullmatch(r"\d{1,2}:\d{2}", at):
+        if at and not CLOCK.fullmatch(at):
             raise desk.Fail("--stopped is a time, like 10:45")
         rows = []
         for w in would:
@@ -252,10 +253,10 @@ def cmd_satout(ti, argv):
             rows.append([bits[0].lower(), _signed(bits[1])])
         d = _marks(ti, True)
         old = d["satout"].get(day.isoformat(), {"why": "", "stopped": "", "would": []})
-        d["satout"][day.isoformat()] = {"why": (why or old["why"])[:200], "stopped": at or old["stopped"], "would": rows or old["would"]}
+        kept = d["satout"][day.isoformat()] = {"why": (why or old["why"])[:200], "stopped": at or old["stopped"], "would": rows or old["would"]}
         desk.save(ti.JOURNAL / "reviews.json", d, "kit-tradeinsights")
         print(f"{kd.fmt(day)}: " + (f"stopped at {at or old['stopped']}" if at or old["stopped"] else "sat out") + (f" ({why or old['why']})" if why or old["why"] else "")
-              + (f"; your setups would have made {sum(r[1] for r in rows):+,.0f}" if rows else "") + ".")
+              + (f"; your setups would have made {sum(r[1] for r in kept['would']):+,.0f}" if kept["would"] else "") + ".")
         return 0
     a, b = _span(argv)
     desk.done(argv, "kit-tradeinsights satout [--month YYYY-MM] | satout add ...")
@@ -299,7 +300,7 @@ def cmd_exits(ti, argv):
         rows = []
         if word == "add":
             rule, why = desk.opt(argv, "--rule"), desk.opt(argv, "--why", "")
-            if len(argv) != 2 or rule is None or not re.fullmatch(r"\d{1,2}:\d{2}", argv[1]):
+            if len(argv) != 2 or rule is None or not CLOCK.fullmatch(argv[1]):
                 raise desk.Fail('kit-tradeinsights exits add DAY HH:MM --rule +85 [--why "HELD PAST THE STOP"]   (HH:MM: when you closed it)')
             rows.append((desk.day_of(argv[0], past=True), argv[1], _signed(rule), why))
         else:
@@ -311,6 +312,8 @@ def cmd_exits(ti, argv):
                     v = low.get("rulepl") or low.get("rulepnl") or low.get("rule")
                     when = re.search(r"\d{1,2}:\d{2}", low.get("closed") or low.get("close") or low.get("time") or "")
                     if v and low.get("date") and when:
+                        if not CLOCK.fullmatch(when.group(0)):
+                            raise desk.Fail(f"{when.group(0)} ({low['date']}) isn't a time of day; nothing was kept")
                         rows.append((desk.day_of(low["date"], past=True), when.group(0), _signed(v), low.get("why") or ""))
         d = _marks(ti, True)
         miss = 0

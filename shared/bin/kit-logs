@@ -74,6 +74,8 @@ def cmd_trim(argv):
     kit_logs.growth(KIT, LOGS)
     failed = []
     done = kit_logs.trim(LOGS, top, failed=failed)
+    if done:                                                 # measured from here: one trimmed every day was never seen to grow (1.10.2)
+        kit_logs.growth(KIT, LOGS, trimmed={name for name, _size in done})
     for name, size in done:
         print(f"{name}: {mb(size)}, compressed to {name}.1.gz and started again.")
     for name, why in failed:

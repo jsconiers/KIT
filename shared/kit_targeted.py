@@ -524,7 +524,8 @@ def links(kit, home, names, backup=None, failed=None):
 
 
 def rules(shared, settings, manifest):
-    """The rules a release would add ({"added", "retired"}), worked out on a copy: nothing is changed."""
+    """The rules a release would add ({"added", "retired"}), worked out on a copy: nothing is changed. None when
+    they couldn't be worked out."""
     code = ("import json,sys; sys.path.insert(0,sys.argv[1]); import kit_setup as k, contextlib, io\n"
             "s=json.loads(open(sys.argv[2],encoding='utf-8-sig').read()); m=k.new_manifest()\n"
             "try: m=json.loads(open(sys.argv[3],encoding='utf-8-sig').read())\n"
@@ -532,10 +533,10 @@ def rules(shared, settings, manifest):
             "with contextlib.redirect_stdout(io.StringIO()): c=k.merge_rules(s.setdefault('permissions',{}), m['settings'])\n"
             "print(json.dumps(c))")
     import sys
-    r = subprocess.run([sys.executable, "-c", code, str(shared), str(settings), str(manifest)], capture_output=True, text=True, timeout=60)
     try:
+        r = subprocess.run([sys.executable, "-c", code, str(shared), str(settings), str(manifest)], capture_output=True, text=True, timeout=60)
         return json.loads(r.stdout)
-    except ValueError:
+    except (OSError, ValueError, subprocess.SubprocessError):
         return None
 
 

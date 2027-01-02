@@ -216,8 +216,8 @@ def md_to_docx(md, title, dest):
     why = []
     tmp = dest.with_name(".page.html")
     if os.path.exists(TEXTUTIL):
-        tmp.write_text(page, encoding="utf-8")
         try:
+            tmp.write_text(page, encoding="utf-8")
             r = subprocess.run([TEXTUTIL, "-convert", "docx", "-output", str(dest), str(tmp)], capture_output=True,
                                timeout=120)
             if r.returncode == 0 and dest.exists():
@@ -235,8 +235,8 @@ def md_to_docx(md, title, dest):
     except Exception as e:  # noqa: BLE001
         why.append(f"python-docx: {type(e).__name__}: {str(e)[:80]}")
     if os.name == "nt":
-        tmp.write_text(page, encoding="utf-8")
         try:
+            tmp.write_text(page, encoding="utf-8")
             r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", WORD_COM],
                                env=dict(os.environ, KIT_DOCX_IN=str(tmp), KIT_DOCX_OUT=str(dest)),
                                capture_output=True, timeout=180)

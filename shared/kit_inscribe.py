@@ -141,6 +141,14 @@ def key_of(text):
     return hashlib.sha256(" ".join(text.lower().split()).encode("utf-8")).hexdigest()[:10]
 
 
+def _once(texts):
+    """TEXTS with no line twice, the first kept: one of the author's own may be in the bank too (1.10.2)."""
+    out = {}
+    for t in texts:
+        out.setdefault(key_of(t), t)
+    return list(out.values())
+
+
 def _bank(who, length):
     if length == "line":
         return LINE[who]
@@ -155,7 +163,7 @@ def dress(text, title, name, about="", verse=None, length="short"):
     if about.strip():
         a = about.strip()
         a = a[0].upper() + a[1:]
-        body = (a if a[-1] in ".!?" else a + ".") + " " + body
+        body = (a if a.rstrip("\"'\u201d\u2019)").endswith((".", "!", "?")) else a + ".") + " " + body      # its stop may be inside a quotation (1.10.2)
     out = f"{name},\n{body}" if name else body
     if verse:
         ref, words = verse
@@ -168,7 +176,7 @@ def choices(who, length, title, name, about="", verse=None, mine=(), used=(), n=
     if who not in WHO or length not in LENGTHS:
         raise ValueError("who, or how long?")
     own = [m["text"] for m in mine if m.get("who") in (who, "", None) and m.get("length", length) == length]
-    pool = own + _bank(who, length)
+    pool = _once(own + _bank(who, length))
     if about:                          # what's personal reads best without a second opening about the book
         pool = [t for t in pool if not t.startswith("Thank you for ordering")] or pool
     order = {k: i for i, k in enumerate(used)}
@@ -184,7 +192,7 @@ def spelled(name):
 def cards(title, mine=(), verses=()):
     """The page: pick who it's for and how long, type the name, and copy the message out by hand. Works offline."""
     e = html.escape
-    bank = {w: {k: [m["text"] for m in mine if m.get("who") in (w, "", None) and m.get("length", k) == k] + _bank(w, k)
+    bank = {w: {k: _once([m["text"] for m in mine if m.get("who") in (w, "", None) and m.get("length", k) == k] + _bank(w, k))
                 for k in LENGTHS} for w in WHO}
     data = json.dumps({"title": title, "bank": bank, "verses": [f"{w}. ({r})" for r, w in (list(verses) + VERSES)]},
                       ensure_ascii=False).replace("<", "\\u003c")

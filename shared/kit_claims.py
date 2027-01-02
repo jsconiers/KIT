@@ -160,9 +160,16 @@ class FolderStore:
             fd = os.open(str(self.dir / f"v{version}.json"), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
         except FileExistsError:
             return False
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(d, f, indent=1)
-            f.write("\n")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(d, f, indent=1)
+                f.write("\n")
+        except BaseException:                 # an empty file would read as another Kit's claim for good (1.10.2)
+            try:
+                (self.dir / f"v{version}.json").unlink()
+            except OSError:
+                pass
+            raise
         return True
 
     def unclaim(self, version):
@@ -266,7 +273,7 @@ def next_free(repo, st, remote, have=None):
     """(version, why): one patch above the highest version in VERSION, the tags here and on the remote, and the
     claims."""
     repo = pathlib.Path(repo)
-    seen = {}
+    seen, unread = {}, ""
     try:
         cur = (repo / "VERSION").read_text(encoding="utf-8").strip()
         if vt(cur):
@@ -279,7 +286,7 @@ def next_free(repo, st, remote, have=None):
         for t in remote_tags(repo, remote):
             seen.setdefault(t, f"a tag on {remote}")
     except ClaimError:
-        pass
+        unread = f"; the tags on {remote} couldn't be read, so another Kit may have gone further"
     have = st.list() if have is None else have
     for v, c in have.items():
         seen[v] = f"claimed by Kit {c.get('kit')}"
@@ -287,7 +294,7 @@ def next_free(repo, st, remote, have=None):
         raise ClaimError("no version to start from (no VERSION file, tags, or claims)")
     top = max(seen, key=vt)
     a, b, c = vt(top)
-    return f"{a}.{b}.{c + 1}", f"the highest is {top} ({seen[top]})"
+    return f"{a}.{b}.{c + 1}", f"the highest is {top} ({seen[top]}){unread}"
 
 
 def stale(c, days=STALE_DAYS):

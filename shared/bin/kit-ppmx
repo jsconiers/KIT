@@ -17,7 +17,8 @@ projects), and create or update them, each change approved by you.
   kit-ppmx pulse [--save] [--brief] [--json] [--scope all|mine|"NAME,NAME"] [--since YYYY-MM-DD]
                               the portfolio pulse: projects that turned At Risk or Critical, key dates that
                               slipped, are overdue, or come due in 14 days, and what else changed since last
-                              week's snapshot (--save keeps this week's in briefs/ppmx/). Read only. On
+                              week's snapshot (--save keeps this week's in briefs/ppmx/). One scope
+                              is only ever compared with the same scope. Read only. On
                               Mondays the morning brief has it when PPMX_PULSE="on"
   kit-ppmx still [--weeks 3] [--brief] [--line] [--json]
                               reported fine, and nothing moved (1.9.8): open projects that were never at risk in
@@ -465,26 +466,46 @@ def private_write(path, text):
     kit_save.text(path, text, 0o600)
 
 
+def scope_of(raw):
+    """"all", "mine", or a list of portfolio and program names, from what was typed or set."""
+    raw = (raw or "all").strip()
+    return raw.lower() if raw.lower() in ("all", "mine") else [s.strip() for s in raw.split(",") if s.strip()]
+
+
+def scope_key(scope):
+    """One scope, however its names were ordered or capitalized: "all", "mine", or a short code for a list."""
+    if not isinstance(scope, list):
+        return str(scope or "all")
+    return hashlib.sha256(json.dumps(sorted(str(s).lower() for s in scope)).encode()).hexdigest()[:8]
+
+
 def snapshots():
-    """[(date, path)] of the saved pulse snapshots, oldest first."""
+    """[(date, path)] of the saved pulse snapshots, oldest first: pulse-DATE for your usual scope, scope-DATE-WHICH for another one (1.10.2)."""
     out = []
-    for f in WORK_DIR.glob("pulse-*.json") if WORK_DIR.is_dir() else []:
+    for f in [*WORK_DIR.glob("pulse-*.json"), *WORK_DIR.glob("scope-*.json")] if WORK_DIR.is_dir() else []:
         try:
-            out.append((datetime.date.fromisoformat(f.stem[6:]), f))
+            out.append((datetime.date.fromisoformat(f.stem[6:16] if f.name.startswith("scope-") else f.stem[6:]), f))
         except ValueError:
             pass
     return sorted(out)
 
 
-def baseline(today, since=None):
-    """The snapshot to compare with: the one from `since`, or the latest one at least six days old."""
-    for d, f in reversed(snapshots()):
-        if (since and d == since) or (not since and d <= today - datetime.timedelta(days=6)):
-            try:
-                return json.loads(f.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                return None
-    return None
+def same_scope(scope):
+    """[(date, snapshot)] of the saved ones taken over the same projects as SCOPE, oldest first."""
+    out = []
+    for d, f in snapshots():
+        try:
+            snap = json.loads(f.read_text(encoding="utf-8"))
+            if scope_key(snap.get("scope")) == scope_key(scope):
+                out.append((d, snap))
+        except (OSError, ValueError, AttributeError):
+            print(f"kit-ppmx: {f.name} can't be read, so it isn't compared with", file=sys.stderr)
+    return out
+
+
+def baseline(snaps, today, since=None):
+    """The snapshot to compare with, of the same scope: the one from `since`, or the latest one at least six days old."""
+    return next((s for d, s in reversed(snaps) if (d == since if since else d <= today - datetime.timedelta(days=6))), None)
 
 
 def my_names(ctx):
@@ -527,9 +548,13 @@ def cmd_pulse(env, argv):
             since = datetime.date.fromisoformat(a.since)
         except ValueError:
             return fail("--since takes a date like 2026-11-02", 2)
-        if since not in [d for d, _ in snapshots()]:
-            return fail(f"there's no snapshot from {a.since}; the saved ones: "
-                        + (", ".join(d.isoformat() for d, _ in snapshots()) or "none yet"), 2)
+    usual = scope_of(env.get("PPMX_PULSE_SCOPE"))
+    raw = (a.scope or env.get("PPMX_PULSE_SCOPE") or "all").strip()
+    scope = scope_of(raw)
+    saved = same_scope(scope)
+    if since and since not in [d for d, _ in saved]:
+        return fail(f"there's no snapshot from {a.since}" + ("" if scope == "all" and usual == "all" else f" of this scope ({raw})") + "; the saved ones: "
+                    + (", ".join(d.isoformat() for d, _ in saved) or "none yet"), 2)
     settings = Settings(env)
     if not settings.ready:
         return fail(settings.problem, 2)
@@ -537,8 +562,6 @@ def cmd_pulse(env, argv):
     if not token:
         return fail(problem, 2)
     ctx = Context(Client(settings), settings, tables_for(settings), token, owner=True)
-    raw = (a.scope or env.get("PPMX_PULSE_SCOPE") or "all").strip()
-    scope = raw.lower() if raw.lower() in ("all", "mine") else [s.strip() for s in raw.split(",") if s.strip()]
     try:
         me = ctx.me() if scope == "mine" else None
     except (PPMXError, ToolError) as e:
@@ -553,12 +576,13 @@ def cmd_pulse(env, argv):
                                 "outcome": "error", "status": getattr(e, "status", None)})
         return fail(str(e), 1)
     today = ctx.today
-    rep = pulse_mod.compare(baseline(today, since), snap, today)
+    rep = pulse_mod.compare(baseline(saved, today, since), snap, today)
     audit_logger(settings)({"ts": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
                             "via": "kit-ppmx pulse", "user": f"u:{token_key(token)[:12]}", "tool": "pulse",
                             "outcome": "ok", "projects": rep["projects"], "key_dates": rep["key_dates"]})
     if a.save:
-        private_write(WORK_DIR / f"pulse-{today.isoformat()}.json", json.dumps(snap, indent=1, ensure_ascii=False))
+        name = f"pulse-{today.isoformat()}.json" if scope_key(scope) == scope_key(usual) else f"scope-{today.isoformat()}-{scope_key(scope)}.json"
+        private_write(WORK_DIR / name, json.dumps(snap, indent=1, ensure_ascii=False))
         for d, f in snapshots():
             if d < today - datetime.timedelta(days=KEEP_DAYS):
                 try:
@@ -582,7 +606,7 @@ def cmd_pulse(env, argv):
               + (f" (scope: {raw})" if raw.lower() != "all" else ""))
         print("\n".join("  " + ln for ln in pulse_mod.lines(rep, n=25, tag="")))
         if a.save:
-            print(f"Saved this week's snapshot: briefs/ppmx/pulse-{today.isoformat()}.json")
+            print(f"Saved this week's snapshot: briefs/ppmx/{name}")
     return 0
 
 

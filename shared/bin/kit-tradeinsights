@@ -84,6 +84,9 @@ When each trade opened (1.9.9), so a rule about entries can be judged. Read only
         none. Shown first, with an ID for the list; --write keeps them in journal/opens.json, beside the journals and never in
         them, and with --plan ID only when they're still what was listed
   kit-tradeinsights opens set DAY CLOSE-HH:MM OPEN-HH:MM | opens drop DAY [CLOSE-HH:MM]
+  kit-tradeinsights steps from FILE [--write] [--json] | steps [DAY] [--json]
+        the orders that didn't fill (1.10.2): cancelled, replaced, rejected, and expired ones out of the broker's orders, saved as a
+        file, each beside the fill it came before. Shown first; --write keeps them in journal/orders.json, apart from the journals
 
 Two more reviews (1.9.11), which only read.
 
@@ -127,6 +130,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_mdtable  # noqa: E402
+import kit_width  # noqa: E402
 import kit_daily as kd  # noqa: E402
 
 PROG = "kit-tradeinsights"
@@ -398,7 +402,7 @@ def analyse(start, end):
     for d in days:
         for k, t in enumerate(d["trades"]):
             (first if k == 0 else later).append(t)
-            if k:
+            if k and d["trades"][k - 1]["pnl"]:             # one that broke even was neither (1.10.2)
                 (after_loss if d["trades"][k - 1]["pnl"] < 0 else after_win).append(t)
     rules = {}
     for rule, _ in RULES:
@@ -633,6 +637,10 @@ def main(argv):
         import kit_desk
         import kit_tradeopens
         return kit_desk.call(PROG, lambda a: kit_tradeopens.cmd(sys.modules[__name__], a), argv[1:])
+    if argv and argv[0] == "steps":                       # 1.10.2: the orders that didn't fill, out of the broker's own record (read only)
+        import kit_desk
+        import kit_tradesteps
+        return kit_desk.call(PROG, lambda a: kit_tradesteps.cmd(sys.modules[__name__], a), argv[1:])
     if argv and argv[0] == "missing":                     # 1.9.13: each market day with no journal, and why
         import kit_desk
         import kit_tradegaps
@@ -677,7 +685,7 @@ def main(argv):
         return 0
     text = kit_tradegaps.before(render(r, label), no_journal)
     if not a.write:
-        print(text, end="")
+        print("\n".join(kit_width.fit([text])), end="")
         return 0
     dest = JOURNAL / f"insights-{label}.md"
     kd.write(dest, text)

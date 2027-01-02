@@ -273,11 +273,13 @@ def cmd_reuse(argv):
         print(f"{x['id']}. {x['what']}, reused in {x['in']}: {x['hours']:g} hours" + (f" and {usd(x['cost'])}" if x["cost"] else "") + " saved.")
         return 0
     if argv[:1] == ["remove"]:
+        if len(argv) != 2:
+            raise desk.Fail("kit-wins reuse remove N")
         d = desk.load(path, prog, {"rows": []}, write=True)
         n = len(d["rows"])
-        d["rows"] = [r for r in d["rows"] if [str(r["id"])] != argv[1:]]
+        d["rows"] = [r for r in d["rows"] if str(r["id"]) != argv[1]]
         if len(d["rows"]) == n:
-            raise desk.Fail("kit-wins reuse remove N")
+            raise desk.Fail(f"no reuse {argv[1]} (kit-wins reuse lists them)")
         desk.save(path, d, prog)
         print("Removed.")
         return 0

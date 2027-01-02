@@ -193,23 +193,32 @@ def cmd_dispose(yes):
     cfg, eligible, _ = evaluate()
     still = {e["path"]: e for e in eligible}
     dest_root = holding_dir(cfg) / f"{now():%Y-%m-%d}"
-    moved = skipped = 0
-    for item in rep["eligible"]:
-        cur = still.get(item["path"])
-        if not cur or cur["mtime"] != item["mtime"]:
-            skipped += 1   # changed, now held, or gone since the report: leave it
-            continue
-        src = pathlib.Path(item["path"])
-        tag = "kit" if pathlib.Path(item["root"]) == KIT else pathlib.Path(item["root"]).name
-        dest = dest_root / tag / item["rel"]
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(src), str(free(dest)))
-        moved += 1
-    log = holding_dir(cfg) / "LOG.md"
-    log.parent.mkdir(parents=True, exist_ok=True)
-    with open(log, "a", encoding="utf-8") as f:
-        f.write(f"- {now():%d-%b-%Y %H:%M}: moved {moved} file(s) to {dest_root.name}/ under the retention rules; "
-                f"{skipped} skipped\n")
+    moved, skipped, stopped = 0, 0, ""
+    try:
+        for item in rep["eligible"]:
+            cur = still.get(item["path"])
+            if not cur or cur["mtime"] != item["mtime"]:
+                skipped += 1   # changed, now held, or gone since the report: leave it
+                continue
+            src = pathlib.Path(item["path"])
+            stopped = str(item["rel"])         # the one in hand: it's the one to name if the move fails (1.10.2)
+            tag = "kit" if pathlib.Path(item["root"]) == KIT else pathlib.Path(item["root"]).name
+            dest = dest_root / tag / item["rel"]
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(free(dest)))
+            moved += 1
+            stopped = ""
+    except OSError as e:
+        why = e.strerror or str(e)
+    finally:                                   # what moved is in the log, whatever stopped the rest
+        log = holding_dir(cfg) / "LOG.md"
+        log.parent.mkdir(parents=True, exist_ok=True)
+        with open(log, "a", encoding="utf-8") as f:
+            f.write(f"- {now():%d-%b-%Y %H:%M}: moved {moved} file(s) to {dest_root.name}/ under the retention rules; "
+                    f"{skipped} skipped" + (f"; stopped at {stopped}" if stopped else "") + "\n")
+    if stopped:
+        sys.exit(f"kit-retention: stopped at {stopped} ({why}). {moved} file(s) moved to {dest_root} before it, and the log says so. "
+                 "The report is kept: put that right, then run dispose --yes again")
     REPORT.unlink()
     print(f"kit-retention: moved {moved} file(s) to {dest_root}; {skipped} skipped because they changed, "
           "came under a hold, or were gone. To undo, move them back.")

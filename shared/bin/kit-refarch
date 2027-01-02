@@ -85,7 +85,7 @@ def score_row(row, terms, demand_phrases, today):
     when = parse_date(ka.cell(row, "modified", "date", "published", "updated"))
     if when and why:                       # recency only counts for a document that matched something
         age = (today - when).days / 365.25
-        if age <= 2:
+        if 0 <= age <= 2:                      # a date still ahead isn't "the last 2 years" (1.10.2)
             score += 1; why.append("published or updated in the last 2 years")
         elif age > 5:
             score -= 1; why.append(f"older than 5 years ({when:%d-%b-%Y})")
@@ -101,8 +101,12 @@ def related_precedent(terms, root, limit=5):
         cmd = [sys.executable, str(tool), "--json", "--limit", str(limit + 10)] + (["--root", str(root)] if root else [])
         r = subprocess.run(cmd + words,
                            capture_output=True, text=True, timeout=60)
-        hits = json.loads(r.stdout).get("hits", []) if r.returncode == 0 and r.stdout.strip() else []
-    except (OSError, ValueError, subprocess.TimeoutExpired):
+        if r.returncode:
+            raise ValueError((r.stderr.strip().splitlines() or [f"exit {r.returncode}"])[-1][:200])
+        hits = json.loads(r.stdout).get("hits", []) if r.stdout.strip() else []
+    except (OSError, ValueError, subprocess.TimeoutExpired) as e:
+        why = "it took over a minute" if isinstance(e, subprocess.TimeoutExpired) else str(e)
+        print(f"kit-refarch: kit-precedent didn't answer ({why}), so precedent wasn't looked for", file=sys.stderr)
         return []
     out = []
     for h in hits:

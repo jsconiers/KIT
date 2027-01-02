@@ -266,7 +266,7 @@ def write(lines, path=None):
             try:
                 os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode))
             except OSError:
-                os.chmod(tmp, 0o644)
+                os.chmod(tmp, 0o600)                 # yours alone, as the installer makes it (1.10.2)
             os.replace(tmp, path)
         except BaseException:
             with contextlib.suppress(OSError):

@@ -361,6 +361,30 @@
         "edit": true
       }
     },
+    "LAB_NIGHT": {
+      "type": "string",
+      "description": "The home lab's night shift: whether `kit-homelab night run` may start the slow jobs you've queued. Off unless you say on; no schedule starts it.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Home lab: night shift",
+        "value": {
+          "kind": "onoff"
+        },
+        "edit": true
+      }
+    },
+    "LAB_NIGHT_HOURS": {
+      "type": "string",
+      "description": "The quiet hours the night shift keeps to, like 22:00-06:00.",
+      "x-kit": {
+        "group": "advanced",
+        "label": "Home lab: quiet hours",
+        "value": {
+          "kind": "hours"
+        },
+        "edit": true
+      }
+    },
     "UNDO": {
       "type": "string",
       "description": "Keep a copy of each file in Kit's folder just before one of Kit's commands changes it, so kit-undo can put it back (1.9.0). Turning it off keeps nothing.",

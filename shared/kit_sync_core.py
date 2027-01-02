@@ -11,7 +11,8 @@ A backend has three methods:
   complete(list_name, ids) -> [id, ...]
       mark those inbox items done on the device (only after Kit has saved them)
   mirror(desired_items, list_name) -> [title, ...]
-      make the list match desired_items ({"title", "due"}); return the titles completed on the device
+      make the list match desired_items ({"title", "due"}); return the titles completed on the device. One that goes on
+      past a failure leaves why in self.unmade, and the sync says so once the completions are in
 An older backend with no complete() removes items as pull_open reads them, and is synced as before.
 
 Nothing is lost between reading the inbox and saving it: each item is filed (to QUEUE.md, under the queue's
@@ -302,6 +303,7 @@ def reconcile(todo, backend, me, inbox_name, mirror_name, side=None, inbox=_DEFA
                     changed.append(f"checked off on phone: {title}")
                     ticked.append(title)
                     break
+    unmade = list(getattr(backend, "unmade", []))   # 1.10.2: what the mirror couldn't make, change or take away, said once the ticks are in
     clear_error = None
     if hasattr(backend, "clear_done"):         # 1.9.11: the ticked items leave the device only now that QUEUE.md has them
         try:
@@ -315,4 +317,6 @@ def reconcile(todo, backend, me, inbox_name, mirror_name, side=None, inbox=_DEFA
                            f"({ack_error}); the next sync skips them and tries again")
     if clear_error is not None:
         raise RuntimeError(f"checked off {len(ticked)} item(s) but couldn't clear them from {mirror_name} ({clear_error}); the next sync tries again")
+    if unmade:
+        raise RuntimeError(f"{len(unmade)} to-do(s) not brought up to date in {mirror_name} ({unmade[0]}); the next sync tries again")
     return changed

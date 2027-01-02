@@ -72,6 +72,10 @@ class Fail(Exception):
     pass
 
 
+class Empty(Fail):
+    """A file with no audio in it at all."""
+
+
 def db(x, full=1.0):
     """20 log10(x / full), or -inf for silence."""
     return 20 * math.log10(x / full) if x > 0 else float("-inf")
@@ -281,7 +285,7 @@ def measure(read, rate, channels, width):
     """Levels from READ(n_frames) -> bytes of little-endian PCM, read until it returns nothing."""
     wins, full = _windows(read, rate, channels, width)
     if not wins:
-        raise Fail("there's no audio in it")
+        raise Empty("there's no audio in it")
     total = sum(w[0] for w in wins)
     count = sum(w[1] for w in wins)
     peak = max(w[2] for w in wins)
@@ -305,7 +309,7 @@ def measure(read, rate, channels, width):
                 m = run_ss / run_n
                 if floor_ms is None or m < floor_ms:
                     floor_ms = m
-    noise = db(math.sqrt(floor_ms), full) if floor_ms is not None else None
+    noise = db(math.sqrt(floor_ms), full) if floor_ms is not None else None      # of a clip this short, the whole of it: for the limit below only
     limit = min((noise if noise is not None and noise != float("-inf") else -70.0) + 10.0, -40.0)
     quiet = [z or db(math.sqrt(w[0] / w[1]), full) < limit for w, z in zip(wins, zero)]
     head = 0
@@ -338,7 +342,7 @@ def measure(read, rate, channels, width):
         cur = cur + 1 if z else 0
         longest = max(longest, cur)
     return {"peak_db": round(db(peak, full), 2), "rms_db": round(db(math.sqrt(total / count), full), 2),
-            "noise_db": None if noise is None else round(noise, 2), "head_s": round(head * WINDOW, 2),
+            "short": win <= span, "noise_db": None if noise is None or win <= span else round(noise, 2), "head_s": round(head * WINDOW, 2),
             "tail_s": round(tail * WINDOW, 2), "gaps": gaps, "quiet_limit_db": round(limit, 1),
             "digital_silence": {"head_s": round(zero_run(zero), 2), "tail_s": round(zero_run(reversed(zero)), 2),
                                 "longest_s": round(longest * WINDOW, 2)},
@@ -419,7 +423,7 @@ def check_file(path, tool):
             try:
                 lv = _wav_levels(path)
             except Fail as e:
-                if not tool:
+                if not tool or isinstance(e, Empty):
                     raise
                 lv = None
                 add("NOTE", "format", f"{e}, so the levels are from a copy made with {os.path.basename(tool)}.")
@@ -433,6 +437,9 @@ def check_file(path, tool):
                     decode(path, out, tool)
                     lv = _wav_levels(out)
                 rec["decoded_with"] = tool
+    except Empty as e:                         # nothing to upload: it was marked ok (1.10.2)
+        add("FAIL", "empty", f"{e}: export it again.")
+        lv = None
     except Fail as e:
         skipped.append(f"the levels: {e}")
         lv = None
@@ -441,7 +448,7 @@ def check_file(path, tool):
                                         "digital_silence", "quiet_limit_db")})
         rec.setdefault("seconds", lv["seconds"])
         rec.setdefault("rate", lv["rate"])
-        rec.setdefault("channels", "mono" if lv["channels_n"] == 1 else "stereo")
+        rec.setdefault("channels", {1: "mono", 2: "stereo"}.get(lv["channels_n"], f"{lv['channels_n']} channels"))
         if ext != ".mp3" and lv["rate"] != RATE:
             add("WARN", "rate", f"recorded at {lv['rate']} Hz: the MP3 must be 44.1 kHz, so export it at 44100 Hz.")
         if lv["channels_n"] > 2:
@@ -456,7 +463,10 @@ def check_file(path, tool):
         if peak >= PEAK_MAX:
             add("FAIL", "peak", f"peaks reach {peak:.1f} dB: ACX needs them below {PEAK_MAX:g} dB (a limiter at "
                                 "-3.5 dB).")
-        if noise is None:
+        if lv["short"]:
+            if rms != float("-inf"):
+                skipped.append("the noise floor: it's half a second or less, with no quiet stretch to measure")
+        elif noise is None:
             add("WARN", "noise", "every quiet stretch is digital silence, so there's no noise floor to measure: "
                                  "ACX wants room tone there, the natural sound of the room.")
         elif noise >= NOISE_MAX:
@@ -486,7 +496,7 @@ def check_file(path, tool):
                               "section.")
     if SAMPLE.search(path.stem) and secs and secs > SAMPLE_MINUTES * 60:
         add("FAIL", "sample", f"a retail sample of {clock(secs)}: ACX allows {SAMPLE_MINUTES} minutes at most.")
-    if not secs:                              # said (1.10): with no length read, neither limit was looked at
+    if not secs and not any(x["check"] == "empty" for x in found):                              # said (1.10): with no length read, neither limit was looked at
         skipped.append(f"its length, against the {MAX_MINUTES}-minute limit")
     if not NAME_OK.match(path.name):
         add("WARN", "name", "the file name has characters outside standard US letters and digits: ACX asks for "

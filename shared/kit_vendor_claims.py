@@ -6,6 +6,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 
 import kit_compliance as kc
 from kit_vendor_base import PROG, clip, die, fmt, iso_fmt, parse, root, scrub, today, words
@@ -57,7 +58,9 @@ def claim_kind(text):
     return "feature"
 
 
-def claim_due(text):
+def claim_due(text, said=None):
+    """The day TEXT promises, or None. A month with no year is the next one after SAID, the day it was promised (today without one)."""
+    said = said or today()
     d = parse(text)
     if d:
         return d
@@ -72,11 +75,11 @@ def claim_due(text):
         months = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
                   "november", "december"]
         mon = months.index(m.group(1).lower()) + 1
-        year = int(m.group(2)) if m.group(2) else (today().year + (1 if mon < today().month else 0))
+        year = int(m.group(2)) if m.group(2) else said.year + (mon < said.month)
         nxt = dt.date(year + (mon == 12), mon % 12 + 1, 1)
         return nxt - dt.timedelta(days=1)
     if re.search(r"(?i)year[- ]end|end of (?:the )?year", text or ""):
-        return dt.date(today().year, 12, 31)
+        return dt.date(said.year, 12, 31)
     return None
 
 
@@ -142,8 +145,9 @@ def acceptance_test(c, judge=None, days=30):
 
 
 def calendar_meetings(days, cal_file=None):
-    """[(date, title)] from the calendar for the next DAYS days: a JSON file (--calendar), else kitcal, read only."""
-    raw = None
+    """[(date, title)] from the calendar for the next DAYS days: a JSON file (--calendar), else kitcal, read only. A
+    calendar that's there and can't be read is said (1.10.2): a claim to raise at a meeting was left out as if there were none."""
+    raw, evs = None, []
     if cal_file:
         raw = kc_read(cal_file)
     else:
@@ -154,15 +158,18 @@ def calendar_meetings(days, cal_file=None):
                 r = subprocess.run([tool, "events", "--from", t0.isoformat(), "--to",
                                     (t0 + dt.timedelta(days=days)).isoformat()], capture_output=True, text=True,
                                    encoding="utf-8", errors="replace", timeout=120)
-                raw = r.stdout if r.returncode == 0 else None
+                raw = r.stdout if r.returncode == 0 else ""
             except (OSError, subprocess.SubprocessError):
-                raw = None
+                raw = ""
     try:
-        evs = json.loads(raw) if raw else []
+        evs = json.loads(raw) if raw is not None else []
     except ValueError:
+        evs = None
+    if not isinstance(evs, list):
+        print(f"{PROG}: {cal_file or 'the calendar'} can't be read, so meetings with a vendor weren't looked at", file=sys.stderr)
         evs = []
     out = []
-    for e in evs if isinstance(evs, list) else []:
+    for e in [e for e in evs if isinstance(e, dict)]:
         d = parse(str(e.get("start") or "")[:10])
         if d and today() <= d <= today() + dt.timedelta(days=days):
             out.append((d, str(e.get("title") or e.get("subject") or "")))
@@ -210,15 +217,19 @@ def cmd_claims(a):
                 return 0
         except SystemExit:          # no library here (a personal computer): nothing to say
             return 0
+    for k in ("due", "promised"):             # before anything is written (1.10.2): a date that couldn't be read took the one on record away
+        if act in ("add", "set") and getattr(a, k) and not parse(getattr(a, k)):
+            die(f"--{k} must be DD-Mmm-YYYY or YYYY-MM-DD")
     data = claims_load()
     if act == "add":
         if len(a.rest) < 2:
             die('claims add VENDOR "WHAT THEY CLAIMED"')
         vendor, text = a.rest[0], " ".join(a.rest[1:])
-        due = parse(a.due) if a.due else claim_due(text)
+        promised = parse(a.promised) or today()
+        due = parse(a.due) if a.due else claim_due(text, promised)
         n = max([int(c["id"].split("-")[1]) for c in data["claims"]] + [0]) + 1
         c = {"id": f"VC-{n:04d}", "vendor": vendor, "claim": scrub(text)[0], "kind": a.kind or claim_kind(text),
-             "promised": (parse(a.promised) or today()).isoformat(), "due": due.isoformat() if due else "",
+             "promised": promised.isoformat(), "due": due.isoformat() if due else "",
              "source": a.source or "", "contract": a.contract or "", "roadmap": a.roadmap or "", "status": "open",
              "checks": []}
         data["claims"].append(c)
@@ -238,8 +249,7 @@ def cmd_claims(a):
             if getattr(a, k):
                 c[k] = getattr(a, k)
         if a.due:
-            d = parse(a.due)
-            c["due"] = d.isoformat() if d else ""
+            c["due"] = parse(a.due).isoformat()
         claims_save(data)
         print(f"{PROG}: {c['id']} {c['vendor']}: {c['status']}" + (f" ({a.note})" if a.note else ""))
         return 0

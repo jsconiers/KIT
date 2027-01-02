@@ -166,9 +166,10 @@ def forget(kit, mode=None):
     d = folder(kit)
     for p in sorted(d.glob("*")) if d.is_dir() else []:
         if p.is_file() and (mode is None or p.name == f"{mode}.json" or p.name.startswith(f"{mode}-")):
+            had = len(_load(kit, p.stem)) if p.suffix == ".json" else 0       # the answers are there; one with no words has no .txt (1.10.2)
             try:
                 p.unlink()
-                n += p.suffix == ".txt"
+                n += had
             except OSError:
                 pass
     return n

@@ -41,6 +41,7 @@ import sys
 BIN = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BIN.parent))
 import kit_airmf as rmf  # noqa: E402
+import kit_width  # noqa: E402
 import kit_compliance as kc  # noqa: E402
 import kit_ledger  # noqa: E402
 
@@ -367,16 +368,14 @@ def cmd_controls(a):
     fn = (a.function or "").upper()
     fn = rmf.ABBREV.get(fn, fn)
     words = [w.lower() for w in (a.search or "").split()]
-    n = 0
+    rows = []
     for cid, text in rmf.CORE.items():
         if fn and rmf.function_of(cid) != fn:
             continue
         if words and not all(w in text.lower() for w in words):
             continue
-        print(f"{cid:<13} {text}")
-        n += 1
-    if not n:
-        print("No subcategory matches.")
+        rows.append((cid, text))
+    print("\n".join(kit_width.lay(None, rows, [f"{cid:<13} {text}" for cid, text in rows])) or "No subcategory matches.")
     return 0
 
 

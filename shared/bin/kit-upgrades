@@ -24,6 +24,7 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_daily as kd  # noqa: E402
 import kit_desk as desk  # noqa: E402
+import kit_width  # noqa: E402
 import kit_save  # noqa: E402
 
 PROG = "kit-upgrades"
@@ -113,8 +114,8 @@ def cmd_check(argv):
     d, new = note(versions(), state())
     rows = run_checks()
     text, bad = words_of(rows)
-    for level, name, detail in bad:
-        print(f"  {level}  {name}: {detail}")
+    if bad:
+        print("\n".join(kit_width.lay(None, [(level, f"{name}: {detail}") for level, name, detail in bad], [f"  {level}  {name}: {detail}" for level, name, detail in bad])))
     print(text[0].upper() + text[1:] + ".")
     if new or not d.get("checked"):
         d["checked"] = {"day": kd.fmt(kd.today()), "said": text}
@@ -163,8 +164,9 @@ def pythons():
 def cmd_python(argv):
     if not argv:
         mine, now = PYDIR / "python3", job_python()
-        for p, v in pythons():
-            print(f"  {v:<9} {p}")
+        found = [(v, str(p)) for p, v in pythons()]
+        if found:
+            print("\n".join(kit_width.lay(None, found, [f"  {v:<9} {p}" for v, p in found])))
         chosen = mine.is_symlink()
         if chosen and not mine.exists():
             print(f"The one you chose is gone ({os.readlink(str(mine))}); the scheduled runs use the first one until you choose again.")

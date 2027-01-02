@@ -231,7 +231,7 @@ def new_shape(sid, name, cells, sections=(), text=None):
     return s
 
 
-def finish_page(root, cfg, tb_ids, lg_ids, values, add_legend, move, page_h, report):
+def finish_page(root, cfg, tb_ids, lg_ids, values, add_legend, move, page_w, page_h, report):
     shapes_el = root.find(V + "Shapes")
     tops = shapes_el.findall(V + "Shape")
     next_id = max(int(s.get("ID")) for s in root.iter(V + "Shape")) + 1
@@ -302,7 +302,7 @@ def finish_page(root, cfg, tb_ids, lg_ids, values, add_legend, move, page_h, rep
     # Lower-right corner: title block at the bottom, legend above it.
     margin = 0.25
     if move and (tbs or lgs):
-        col_right = max(bbox(s)[2] for s in tbs + lgs)
+        col_right = page_w - margin if page_w > 0 else max(bbox(s)[2] for s in tbs + lgs)
         y = margin
         for s in tbs[:1] + lgs[:1]:
             w, h = num(get(s, "Width")), num(get(s, "Height"))
@@ -389,7 +389,9 @@ def main(argv=None):
         except Exception:
             kit_logs.note()
             author = ""
-        author = author or os.environ.get("USER", "")
+        if not author:
+            author = os.environ.get("USER") or os.environ.get("USERNAME") or ""
+            report.append(f"warning: this account's full name couldn't be read; used {author or 'no author'} (--author gives one)")
     if not ref:
         report.append(f"warning: no reference given or found in the file name; used {cfg['reference_placeholder']}")
     if not ver:
@@ -410,7 +412,7 @@ def main(argv=None):
         sheet = pg.find(V + "PageSheet")
         pw, ph = num(get(sheet, "PageWidth")), num(get(sheet, "PageHeight"))
         root = ET.fromstring(zin.read(part))
-        new_ph = finish_page(root, cfg, tb_ids, lg_ids, values, not args.no_legend, not args.no_move, ph, report)
+        new_ph = finish_page(root, cfg, tb_ids, lg_ids, values, not args.no_legend, not args.no_move, pw, ph, report)
         if new_ph > ph:
             put(sheet, "PageHeight", new_ph)
         name = pg.get("NameU") or pg.get("Name")

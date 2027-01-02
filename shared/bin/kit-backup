@@ -309,10 +309,11 @@ def archives():
 def newest_first(d, without=()):
     """The backups in a folder, by the date each was made. One dated later than now was made while the clock was wrong, so it can't be the
     newest: it comes after the rest (1.10: by its name it stayed ahead of every backup made since, which kept those off the other copy).
-    An hour ahead is let by: two made in one second are named a second apart, so the later one's name is a moment from now."""
+    An hour ahead is let by: two made in one second are named a second apart, so the later one's name is a moment from now.
+    One whose name has no real date in it (a 13th month) can't be the newest either (1.10.2)."""
     now = datetime.datetime.now() + datetime.timedelta(hours=1)
     return sorted((p for p in d.glob("kit-backup-*") if PATTERN.match(p.name) and p not in without),
-                  key=lambda p: ((made_at(p.name) or now) <= now, p.name.replace(".enc", "")), reverse=True) if d.is_dir() else []
+                  key=lambda p: ((made_at(p.name) or datetime.datetime.max) <= now, p.name.replace(".enc", "")), reverse=True) if d.is_dir() else []
 
 
 STATUS = KIT / ".install/logs/backup-status.json"
@@ -812,15 +813,29 @@ def offsite(to=None, check_only=False, allow_plain=False):
             return failed(f"{p.name} there failed its check, and it couldn't be set aside "
                           f"({e.strerror or type(e).__name__}), so nothing was copied or removed")
     prev = _offsite_status()
+    # A file of the right name and size is taken for the copy only once it has been read and matched here (1.10.2: the size was enough);
+    # the status keeps which were, so each is read once and a synced folder isn't downloaded every day.
+    folder = hashlib.sha256(str(dest).encode("utf-8")).hexdigest()[:16]
+    matched = str(prev.get("matched") or "").split() if prev.get("matched_in") == folder else []
     copied = []
     for a in want:
         out = dest / a.name
         if out.is_file() and out.stat().st_size == a.stat().st_size:
-            continue
+            if a.name in matched:
+                continue
+            try:
+                same = sha256(out) == sha256(a)
+            except OSError as e:
+                return failed(f"{a.name} there couldn't be read ({e.strerror or type(e).__name__})")
+            if same:
+                matched.append(a.name)
+                continue
+            _offsite_log(f"{a.name} there is the right size and isn't this backup; copying it again")
         problem = _copy_checked(a, dest)
         if problem:
             return failed(problem)
         copied.append(a.name)
+        matched.append(a.name)
         _offsite_log(f"copied {a.name} (checksum matches)")
     have = newest_first(dest)
     for old in have[keep:]:
@@ -869,7 +884,8 @@ def offsite(to=None, check_only=False, allow_plain=False):
     _offsite_status({"last_ok": datetime.datetime.now().isoformat(timespec="seconds"), "newest": newest,
                      "newest_made": made.isoformat(timespec="seconds") if made else "", "newest_arrived": arrived,
                      "label": label, "copies": len(have), "copied_this_run": len(copied), "verified": verified,
-                     "verified_copy": verified_copy, "repaired": repaired, "last_error": "", "failed_at": ""})
+                     "verified_copy": verified_copy, "repaired": repaired, "last_error": "", "failed_at": "",
+                     "matched": " ".join(c.name for c in have if c.name in matched), "matched_in": folder})
     _offsite_log(f"ok: {len(have)} copies in {label}, newest {newest}")
     print(f"kit-backup: {label}: {len(have)} cop{'ies' if len(have) != 1 else 'y'}, newest {newest}"
           + (f"; copied {len(copied)} now, each checked" if copied else "; nothing new to copy")

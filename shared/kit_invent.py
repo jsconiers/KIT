@@ -12,6 +12,7 @@ a form word can be: a heading, a label before a colon, a table's header row, a J
 brackets. Everywhere else only small words stay. Standard library only.
 """
 import ast
+import itertools
 import json
 import random
 import re
@@ -164,9 +165,9 @@ class Inventor:
     def word(self, w):
         k = w.lower()
         if k not in self.words:
-            for tries in range(200):
+            for tries in itertools.count():                       # one of the same length, and a longer one only when 200 of those were taken (1.10.2)
                 made = "".join((CONS if (i + tries) % 2 == 0 else VOW)[self.rng.randrange(16 if (i + tries) % 2 == 0 else 5)]
-                               for i in range(len(k)))
+                               for i in range(len(k) + tries // 200))
                 if made not in self.used and made not in self.real and made != k and made not in self.always:
                     break
             self.used.add(made)

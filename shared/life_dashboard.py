@@ -133,8 +133,9 @@ def hook_panels():
             lines = [ln for ln in text.splitlines() if ln.strip()]
             if lines:
                 panel = {"title": lines[0].strip()[:80], "lines": personal_lines("\n".join(lines[1:])), "note": ""}
-        if rc != 0 and not panel:
-            panel = {"title": f.stem, "lines": [], "note": f"the hook {f.name} failed (exit {rc})"}
+        if rc != 0:                                      # said beside whatever it printed first (1.10.2), which used to read as all of it
+            failed = f"the hook {f.name} failed (exit {rc})"
+            panel = dict(panel, note="; ".join(x for x in (panel["note"], failed) if x)) if panel and panel["lines"] else {"title": f.stem, "lines": [], "note": failed}
         if panel:
             out.append(panel)
     return out

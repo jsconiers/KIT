@@ -172,11 +172,16 @@ class Deck:
         else:
             parts = self._plain_parts()
         tmp = path.with_name(path.name + f".{os.getpid()}.tmp")
-        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-            z.writestr("[Content_Types].xml", parts.pop("[Content_Types].xml"))
-            for name, data in parts.items():
-                z.writestr(name, data)
-        tmp.replace(path)
+        try:
+            with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+                z.writestr("[Content_Types].xml", parts.pop("[Content_Types].xml"))
+                for name, data in parts.items():
+                    z.writestr(name, data)
+            tmp.replace(path)
+        except BaseException:
+            if tmp.exists():
+                tmp.unlink()
+            raise
         return path
 
     # -- plain

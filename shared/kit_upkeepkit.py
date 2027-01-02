@@ -150,7 +150,7 @@ def cmd_changed(ev, argv):
     better = worse = same = lost = 0
     for (k, ag, case), r in got.items():
         a, b = r.get("before"), r.get("now")
-        if not a["usable"] and not b["usable"] or a.get("why") and not a["usable"]:
+        if not a["usable"] or not b["usable"] and not a["passed"]:         # no answer misses nothing, so it counted as better (1.10.2)
             lost += 1
             print(f"  {ag} / {case}: can't compare: {a['why'] or b['why']}" + (" (the old model may be gone)" if not a["usable"] and b["usable"] else ""))
             continue
@@ -249,6 +249,9 @@ def cmd_slow(argv):
         m = re.fullmatch(r"(\d{1,2}):(\d{2})", late)
         if not m or int(m.group(1)) > 23 or int(m.group(2)) > 59:
             raise desk.Fail("--by is a time, like 06:30")
-        over = (rows[-1]["to"] - rows[-1]["to"].replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0)).total_seconds()
+        first, last = rows[0]["to"], rows[-1]["to"]
+        by = last.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0)
+        by -= dt.timedelta(days=last.date() > first.date() and by.time() >= first.time())       # a run that went past midnight, and a time before it
+        over = (last - by).total_seconds()
         print(f"To have it by {late}, " + (f"start it {say(over)} earlier." if over > 0 else "nothing needs to change: it was on time."))
     return 0

@@ -48,13 +48,13 @@ def git(folder, *args):
 
 
 def keep_out_of_git(folder):
-    code, top = git(folder, "rev-parse", "--show-toplevel")
-    if code != 0:
+    code, inside = git(folder, "rev-parse", "--show-prefix")          # git's own word for where this is (1.10.2): a folder typed in another case, or
+    if code != 0:                                                     # a .claude that's a link, stopped here with the file not kept out
         return "not a git repo, nothing to exclude"
-    rel = (folder / REL).resolve().relative_to(pathlib.Path(top).resolve()).as_posix()
-    if git(folder, "ls-files", "--error-unmatch", rel)[0] == 0:
+    rel = inside + REL
+    if git(folder, "ls-files", "--error-unmatch", REL)[0] == 0:
         return f"WARNING: {rel} is tracked by git. Remove it from the repo before you commit."
-    if git(folder, "check-ignore", "-q", rel)[0] == 0:
+    if git(folder, "check-ignore", "-q", REL)[0] == 0:
         return "already ignored by git"
     code, common = git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir")
     if code != 0:

@@ -241,8 +241,9 @@ TASTE = re.compile(r"(?i)\b(?:I(?:'d| would) (?:prefer|rather|have)|personally|m
 
 def ways(text):
     t = text.lower()
-    kept = re.search(r"\b(?:not|don't|didn't|never|no)\s+(?:\w+\s+){0,1}(?:cut|confus|change)", t)      # "don't cut it, I loved it" is still loved (1.10)
-    return {k for k, r in WAYS.items() if re.search(r, t) and not (kept and k in ("less of it", "didn't work"))}
+    # "don't cut it, I loved it" is still loved (1.10), and "don't cut anything, but the middle is confusing" is still trouble (1.10.2)
+    left = re.sub(r"\b(?:not|don't|didn't|doesn't|never|no|isn't|wasn't)\s+(?:\w+\s+){0,1}(?:cut|confus|change|trim|shorten|remove|skip|drag|slow|repeat|boring|weak|wrong)\w*", " ", t.replace("\u2019", "'"))
+    return {k for k, r in WAYS.items() if re.search(r, left if k in ("less of it", "didn't work") else t)}
 
 
 def cmd_concerns(argv):
@@ -478,7 +479,9 @@ def cmd_index(argv):
         raise Fail('index "TITLE" --proof PROOF.pdf [--index INDEX-FILE] [--page-one N] (N: the sheet of the PDF whose printed number is 1)')
     b = find_book(books(), argv[0])
     pages = proof_pages(proof)
-    off = int(first) - 1 if first and first.isdigit() else printed_offset(pages)
+    if first is not None and not re.fullmatch(r"0*[1-9]\d*", first):
+        raise Fail(f"--page-one is a sheet of the PDF, counted from 1, not {first!r}")
+    off = int(first) - 1 if first else printed_offset(pages)
     if off is None:
         raise Fail("Kit can't tell the printed page numbers in that proof: --page-one N, the sheet of the PDF whose printed number is 1")
     last, start = len(pages) - off, None

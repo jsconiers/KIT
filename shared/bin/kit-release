@@ -471,7 +471,9 @@ def note_scan(text):
             for ln in pathlib.Path(os.path.expanduser(extra)).read_text(encoding="utf-8").splitlines():
                 if ln.strip() and not ln.lstrip().startswith("#") and re.search(ln.strip(), text):
                     return "a pattern in RELEASE_SCAN_PATTERNS"
-        except (OSError, re.error):
+        except re.error as ex:
+            return f"a line of RELEASE_SCAN_PATTERNS that isn't a pattern ({ex})"
+        except OSError:
             return "a RELEASE_SCAN_PATTERNS file that can't be read"
     return ""
 
@@ -929,7 +931,12 @@ def check_state(gh, dest, commit, repo):
     if not won:
         return ("incomplete", ["each check on this commit was skipped or neutral, so nothing was checked"]) if runs else ("none", [])
     found = jobs_rows(gh, dest["repo"], commit, str(repo))         # a check's row doesn't say whose it is; the run's does (1.10, R50)
-    state, said = jobs_verdict(found, jobs_needed(repo, commit)) if found else ("", "")
+    need = jobs_needed(repo, commit)
+    if found is None and need:                                     # it went on as if NEED had passed (1.10.2)
+        return "unread", [f"GitHub's list of runs gave no answer, so whether {need} ran isn't known"]
+    state, said = jobs_verdict(found, need) if found or need else ("", "")
+    if state == "none":
+        return "incomplete", [f"GitHub's {need} hasn't run on this commit"]
     if state == "running":
         return state, sorted(x["name"] for x in found if x["status"] != "completed")
     return (state, [said]) if state in ("failed", "incomplete") else ("passed", won)
@@ -1250,7 +1257,7 @@ def jobs_verdict(found, need=""):
     """(state, what to say). "passed" means something ran and succeeded, NEED among it (1.10, R50: a commit whose only runs were skipped,
     or were another workflow's, was called passed). One that was skipped or neutral beside those does no harm."""
     if found is None:
-        return "unknown", "GitHub's jobs for this commit couldn't be read"
+        return "unknown", "GitHub's jobs for this commit couldn't be read" + ("" if shutil.which("gh") else ": gh, GitHub's own command, isn't installed here or isn't on the PATH")
     if not found:
         return "none", "GitHub hasn't run anything on this commit yet"
     bad = sorted(x["name"] for x in found if x["status"] == "completed" and x["conclusion"] not in JOBS_GOOD)

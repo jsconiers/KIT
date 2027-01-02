@@ -68,11 +68,20 @@ def looks_secret(text):
     return any(re.search(p, t) for p, what in kit_records.SECRET_PATTERNS if what != "account or card number")
 
 
-def holds_secret(value):
-    """True when a JSON value has a credential's own key anywhere inside it with something written there (1.10: a key two levels down was shown)."""
+def holds_secret(value, under=False):
+    """True when a JSON value has a credential's own key anywhere inside it with something written there (1.10: a key two levels down was shown).
+    UNDER: it's inside a credential's key itself, so anything written in it is one, but for what's only a name (token_env) (1.10.2)."""
     if isinstance(value, dict):
-        return any(secret_key(k) and isinstance(v, (str, int, float)) and not isinstance(v, bool) and v != "" or holds_secret(v) for k, v in value.items())
-    return isinstance(value, list) and any(holds_secret(v) for v in value)
+        return any(holds_secret(v, under or secret_key(k)) for k, v in value.items() if isinstance(v, (dict, list)) or not NAME_SUFFIX.search(k))
+    if isinstance(value, list):
+        return any(holds_secret(v, under) for v in value)
+    return under and isinstance(value, (str, int, float)) and not isinstance(value, bool) and value != ""
+
+
+def secret_path(keypath):
+    """True when any part of a dotted key path is a credential's own key, and the last isn't only the name of one (1.10.2)."""
+    *over, last = keypath.split(".")
+    return secret_key(last) or not NAME_SUFFIX.search(last) and any(secret_key(k) for k in over)
 
 
 def mask_text(text):
@@ -550,16 +559,6 @@ JSON_NOTES = {
 }
 
 
-def _json_lines(text):
-    """{top-level key: line number} where each key first appears, for the source column."""
-    out = {}
-    for n, ln in enumerate(text.splitlines(), 1):
-        m = re.match(r'\s*"([^"]+)"\s*:', ln)
-        if m and m.group(1) not in out:
-            out[m.group(1)] = n
-    return out
-
-
 def json_settings(kit):
     files = sorted((kit / "memory/context").glob("*.json")) if (kit / "memory/context").is_dir() else []
     files += [p for p in [kit / "models.json"] + sorted((kit / "models").glob("*.json")) if p.is_file()]
@@ -576,16 +575,15 @@ def json_settings(kit):
                                 source=rel, line=1, description="", status="set", editable=False,
                                 note="The file isn't valid JSON. " + note, type=("json",), section=""))
             continue
-        lines = _json_lines(text)
+        lines = kit_schema.json_lines(text)
         about = data.get("_about", "") if isinstance(data, dict) else ""
 
         def add(keypath, value, desc):
-            last = keypath.split(".")[-1]
-            secret = secret_key(last) or looks_secret(json.dumps(value)) or holds_secret(value)
+            secret = secret_path(keypath) or looks_secret(json.dumps(value)) or holds_secret(value)
             shown = value if isinstance(value, str) else json.dumps(value)
             status = "not set" if (value in ("", None, [], {}) or str(value).lower().startswith("not set")) else "set"
             out.append(_setting(id=f"json|{rel}|{keypath}", kind="json", area=area, name=f"{path.name}: {keypath}",
-                                raw=shown, secret=secret, source=rel, line=lines.get(keypath.split(".")[0]),
+                                raw=shown, secret=secret, source=rel, line=lines.get(keypath),
                                 description=desc, status=status, editable=False, note=note, type=("json",),
                                 section=""))
 
@@ -939,6 +937,7 @@ def log_path(kit):
 
 
 def log_edit(kit, s, old_value, new_value, outcome):
+    """One line in the settings log. Returns "", or a sentence when it couldn't be written there (1.10.2)."""
     shown = lambda v: MASK if (s["secret"] or looks_secret(v)) else v  # noqa: E731
     line = (f"{dt.datetime.now():%Y-%m-%d %H:%M:%S} {s['source']} {s['name']}"
             + (f" ({s['section']})" if s.get("section") else "")
@@ -949,8 +948,9 @@ def log_edit(kit, s, old_value, new_value, outcome):
         p.parent.mkdir(parents=True, exist_ok=True)
         with open(p, "a", encoding="utf-8") as fh:
             fh.write(line + "\n")
-    except OSError:
-        pass
+    except OSError as ex:
+        return f" It couldn't be written to the settings log ({ex.strerror or type(ex).__name__})."
+    return ""
 
 
 def backup(kit, path):
@@ -1016,9 +1016,9 @@ def apply_edit(kit, sid, value, expect=None, platform=None, rebuild=True):
     where = f"{s['source']}" + (f" ({s['section']})" if s["section"] else "")
     committed, cmsg = git_commit(kit, path, f"Settings: {s['name']} in {where}")
     old_value = s["raw"]
-    log_edit(kit, s, old_value, value, cmsg)
+    unlogged = log_edit(kit, s, old_value, value, cmsg)
     started = rebuild_dashboard(kit) if rebuild else False
     msg = (f"Saved {s['name']}. A copy of the old file is in {bak.relative_to(kit).as_posix()}. "
            + (cmsg[0].upper() + cmsg[1:] + "." if committed else f"The change is saved, but {cmsg}.")
-           + (" The dashboard is being rebuilt." if started else ""))
-    return {"ok": True, "message": msg, "backup": str(bak), "committed": committed, "diff": diff}
+           + unlogged + (" The dashboard is being rebuilt." if started else ""))
+    return {"ok": True, "message": msg, "unlogged": unlogged, "backup": str(bak), "committed": committed, "diff": diff}

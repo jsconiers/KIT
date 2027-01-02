@@ -28,6 +28,7 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
 import kit_save  # noqa: E402
+import kit_width  # noqa: E402
 import kit_undo as ku  # noqa: E402
 
 KIT = pathlib.Path(ku._kit())
@@ -104,8 +105,10 @@ def main(argv):
         if as_json:
             print(json.dumps([dict({k: e[k] for k in ("id", "at", "what", "scheduled")}, files=[f["path"] for f in e["files"]]) for e in rows], indent=1))
             return 0
-        for i, e in enumerate(rows[:200 if every else 15], 1):
-            print(f"U{i:<3} {dt.datetime.fromisoformat(e['at']):%a %d-%b %H:%M}  {e['what']}{' (scheduled)' if e['scheduled'] else ''}: {files_said(e)}")
+        said = [(f"U{i}", f"{dt.datetime.fromisoformat(e['at']):%a %d-%b %H:%M}", f"{e['what']}{' (scheduled)' if e['scheduled'] else ''}: {files_said(e)}")
+                for i, e in enumerate(rows[:200 if every else 15], 1)]
+        if said:
+            print("\n".join(kit_width.lay(None, said, [f"{u:<4} {at}  {what}" for u, at, what in said])))
         show_ids({**{f"u{i}": e["id"] for i, e in enumerate(rows, 1)}, **({"last": rows[0]["id"]} if rows else {})})
         if not rows:
             print("Nothing to undo yet." + ("" if every else " (kit-undo list --all has the scheduled runs' changes.)"))

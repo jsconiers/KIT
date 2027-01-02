@@ -5,7 +5,7 @@ import datetime as dt
 import re
 import sys
 
-from outlook_base import CAL_CONFIG, Fail, MONTHS, excluded, exclusions, parse_day, records, setting, split_acct, this_day, window, working_hours
+from outlook_base import CAL_CONFIG, Fail, MONTHS, excluded, exclusions, parse_day, records, say_failed, setting, split_acct, this_day, window, without_failed, working_hours
 from outlook_script import osascript, script_calendar, script_series
 from kit_ics import Clock, UTC, ical_events, ical_one, ical_when, parse_rrule, series_clock, zone_label, zone_named
 import kit_slots
@@ -384,23 +384,25 @@ def series_of(f):
             "_tzname": tzn, "subject": ""}
 
 
-def calendar(frm, to=None):
+def calendar(frm, to=None, whole=False):
     """Events from FRM's day through TO's (FRM's alone with no TO), each meeting of a recurring series on its own, as
     kitcal gives them (with my_response, i_organize, and show_as, also as free_busy)."""
     today = this_day()
     a, b = window(frm, to, today)
-    return calendar_days(a, b, today)
+    return calendar_days(a, b, today, whole)
 
 
-def calendar_days(a, b, today=None):
+def calendar_days(a, b, today=None, whole=False):
     """The events that overlap days [A, B) from today (an all-day Out of Office that began earlier counts), and each
-    meeting of a recurring series that starts in them."""
+    meeting of a recurring series that starts in them. A calendar Outlook couldn't read is said (1.10.2), and stops this when nothing
+    else was found or the answer needs the WHOLE calendar: free time and clashes would be wrong without it."""
     ex = exclusions(CAL_CONFIG, "calendar")
     today = today or this_day()
     w0 = dt.datetime.combine(today + dt.timedelta(days=a), dt.time())
     w1 = dt.datetime.combine(today + dt.timedelta(days=b), dt.time())
     addrs, names, rows, series, notes = [], [], [], [], []
-    for f in records(osascript(script_calendar(a, b, ex)), FIELDS):
+    got_rows, failed = without_failed(records(osascript(script_calendar(a, b, ex)), FIELDS), ex, "calendar")
+    for f in got_rows:
         if f[0] == "#mine":
             addrs = [x for x in f[1:] if x]
         elif f[0] == "#names":
@@ -434,7 +436,9 @@ def calendar_days(a, b, today=None):
         elif got:
             wanted.append(s_)
     if wanted:
-        for f in records(osascript(script_series([s["id"] for s in wanted if s["id"].isdigit()], ex)), FIELDS):
+        got_rows, more_failed = without_failed(records(osascript(script_series([s["id"] for s in wanted if s["id"].isdigit()], ex)), FIELDS), ex, "calendar")
+        failed += more_failed
+        for f in got_rows:
             nm, em = split_acct(f[10])
             if ex and (not (f[9] or nm or em) or excluded([f[9], nm, em], ex)):
                 continue
@@ -454,6 +458,7 @@ def calendar_days(a, b, today=None):
         if ev.get("occurrence") and not ev.get("all_day") and not (lo <= ev["start"] < hi):
             continue                     # Outlook chose the window's own events; a series' meetings are checked here
         final.append({k: v for k, v in ev.items() if not k.startswith("_")})
+    say_failed(failed, "calendar", whole or not final)
     if notes or unread:
         print(f"kitmail: {len(notes) + len(unread)} recurring series whose rule couldn't be read were left as Outlook "
               "gave them (kitmail recurring lists them)", file=sys.stderr)
@@ -497,7 +502,7 @@ def free_time(date_s, frm, to):
     if we <= ws:
         raise Fail("--to must be after --from")
     off = (d - today).days
-    blocks = [(max(s, ws), min(e, we)) for s, e, _ in busy_of(calendar_days(off, off + 1, today))
+    blocks = [(max(s, ws), min(e, we)) for s, e, _ in busy_of(calendar_days(off, off + 1, today, whole=True))
               if s < we and e > ws]
     merged, opens = kit_slots.merged(blocks), kit_slots.without([(ws, we)], blocks)
     fmt = lambda t: t.strftime("%Y-%m-%d %H:%M")  # noqa: E731
@@ -508,7 +513,7 @@ def free_time(date_s, frm, to):
 def conflicts(frm, to):
     """Meetings that overlap, each pair with how many minutes they share; a meeting during an all-day busy or Out of
     Office event clashes with it (two all-day events don't)."""
-    evs = busy_of(calendar(frm, to))
+    evs = busy_of(calendar(frm, to, whole=True))
     out = []
     for i, (s1, e1, a) in enumerate(evs):
         for s2, e2, b in evs[i + 1:]:
@@ -564,7 +569,8 @@ def recurring_report(frm, to):
     w0 = dt.datetime.combine(today + dt.timedelta(days=a), dt.time())
     w1 = dt.datetime.combine(today + dt.timedelta(days=b), dt.time())
     rows, nobody = [], Me()
-    for f in records(osascript(script_calendar(a, b, ex)), FIELDS):
+    got_rows, failed = without_failed(records(osascript(script_calendar(a, b, ex)), FIELDS), ex, "calendar")
+    for f in got_rows:
         if f[0] == "#series":
             s = series_of(f)
         elif f[0] not in ("#mine", "#names") and f[8] == "true":
@@ -585,4 +591,5 @@ def recurring_report(frm, to):
                     + ("not expanded" if got is None else f"{len(got)} in the window"
                        + (": " + ", ".join(f"{day_label(e['start'])} {hm(e['start'])}" for e in got[:6])
                           + (" ..." if len(got) > 6 else "") if got else "")))
+    say_failed(failed, "calendar", not rows)
     return "\n".join(rows) or "No recurring series."

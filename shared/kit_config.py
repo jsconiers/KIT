@@ -152,6 +152,9 @@ def _walk_json(obj, path, omitted):
             if isinstance(v, str) and v and ((isinstance(k, str) and ks.secret_key(k)) or ks.looks_secret(v)):
                 omitted.append(path + [k])
                 continue
+            if isinstance(v, (dict, list)) and isinstance(k, str) and ks.secret_key(k) and ks.holds_secret(v, True):      # a list or a level down under a credential's own key (1.10.2)
+                omitted.append(path + [k])
+                continue
             new[k] = _walk_json(v, path + [k], omitted)
         return new
     if isinstance(obj, list):

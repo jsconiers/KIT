@@ -117,7 +117,10 @@ def failures(since=None):
         m = LINE.match(raw)
         if not m:
             continue
-        when = dt.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M")
+        try:
+            when = dt.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M")
+        except ValueError:                     # a damaged line says nothing about when (1.10.2)
+            continue
         if since and when < since:
             continue
         out.append(dict(parse(m.group(2)), at=when))

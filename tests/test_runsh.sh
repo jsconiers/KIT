@@ -28,6 +28,7 @@ python3 "$HERE/tests/kitbase.py" copy "$KIT/.install" shared/bin/kit-briefprep  
 cp "$HERE/shared/kit_producers.py" "$HERE/shared/kit_pool.py" "$HERE/shared/kit_power.py" "$HERE/shared/kit_audience.py" "$HERE"/shared/kit_{save,door,logs,day,mdtable,closed,runconfig,args,read,costs,call,reuse,readtrace}.py "$HERE/shared/kit_apps.py" "$KIT/.install/shared/"
 LOG="$KIT/.install/logs/$(date +%Y-%m-%d).log"
 run() { HOME="$S/home" zsh "$HERE/platform/mac/morning/run.sh" "$1" >/dev/null 2>&1; }
+# This Kit has no sender (deliver.py) but where a part puts one, so a notice is written and can't be sent: the log says that (1.10.2).
 fresh() { rm -f "$KIT/.install/logs/"*.done "$LOG" "$S/claude-args.txt" "$KIT/briefs/"*-text*.txt; }
 
 # Fake claude: records its arguments, sleeps FAKE_SLEEP seconds, then writes the short text the
@@ -142,7 +143,7 @@ grep -q "waiting for another run (weekly) to finish" "$LOG" && ok "lock: waits w
   && ok "lock: after RUN_LOCK_WAIT ($took s) it's skipped, never run alongside" || bad "lock skip ($took s)"
 [ ! -f "$S/hook-ran" ] && ok "lock: taken before the brief's pre-steps (a hook didn't run while the other run held it)" \
   || bad "pre-steps ran without the lock"
-grep -q "Kit never runs two at once" "$KIT/.install/logs/skipped-morning.txt" 2>/dev/null && grep -q "sent skip notice" "$LOG" \
+grep -q "Kit never runs two at once" "$KIT/.install/logs/skipped-morning.txt" 2>/dev/null && grep -q "skip notice couldn't be sent" "$LOG" \
   && [ ! -f "$KIT/.install/logs/$(date +%Y-%m-%d).done" ] \
   && ok "lock: the skip is noticed, and no done marker, so it can run again" || bad "skip notice or done marker"
 [ "$(cat "$KIT/.install/logs/.run.lock/pid" 2>/dev/null)" = "$HOLDER" ] && [ "$(cat "$KIT/.install/logs/.run.lock/mode")" = "weekly" ] \
@@ -273,7 +274,7 @@ rm -f "$KIT/.install/logs/skipped-worklist.txt"
 fresh; start=$(date +%s); KIT_TEST_NO_ZSYSTEM=1 run worklist; took=$(( $(date +%s) - start ))
 [ ! -f "$ARGS" ] && grep -q "worklist run skipped: its lock guard can't work" "$LOG" \
   && grep -q "doesn't run without its lock guard" "$KIT/.install/logs/skipped-worklist.txt" 2>/dev/null \
-  && grep -q "sent skip notice" "$LOG" && [ ! -f "$KIT/.install/logs/$(date +%Y-%m-%d).worklist.done" ] \
+  && grep -q "skip notice couldn't be sent" "$LOG" && [ ! -f "$KIT/.install/logs/$(date +%Y-%m-%d).worklist.done" ] \
   && ok "no lock guard: the run doesn't start; it's logged and noticed, with no done marker" || bad "unguarded run"
 [ ! -d "$L" ] && [ "$took" -lt $((EASY_W + 10)) ] && ! grep -q "waiting" "$LOG" \
   && ok "no lock guard: the lock isn't taken or waited on ($took s)" || bad "no-guard lock ($took s)"
@@ -299,7 +300,7 @@ grep -q "Degraded brief: written without a model because the model run failed (e
   && grep -q "degraded brief written" "$LOG" && ok "degraded: a failed morning run still produces a brief" || bad "degraded after failure"
 [ -s "$KIT/briefs/latest-text.txt" ] && grep -q "Degraded brief (no model)" "$KIT/briefs/latest-text.txt" \
   && ok "degraded: short text written for delivery" || bad "degraded short text"
-! grep -q "sent failure notice" "$LOG" && ok "degraded: no failure-only notice when a brief exists" || bad "failure notice still sent"
+! grep -q "failure notice" "$LOG" && ok "degraded: no failure-only notice when a brief exists" || bad "failure notice still sent"
 printf 'OUTLOOK_CHECK="off"\nRUN_TIMEOUT="2"\n' > "$M/config"
 fresh; rm -f "$BRIEF"; FAKE_SLEEP=6 run morning
 grep -q "hit its 0-minute limit\|hit its .*-minute limit" "$BRIEF" 2>/dev/null && grep -q "Degraded brief (no model)" "$KIT/briefs/latest-text.txt" \
@@ -370,7 +371,7 @@ grep -q "retrying worklist after transient failure (503)" "$LOG" && ok "retry: a
 fresh; rm -f "$S/flaky-count"; FAKE_FLAKY=1 FAKE_ERRMSG="Error: rate limit exceeded" run worklist
 grep -q "retrying worklist after transient failure (rate limit" "$LOG" && ok "retry: a rate limit is retried" || bad "retry after rate limit"
 fresh; rm -f "$S/flaky-count"; FAKE_FLAKY=2 run worklist
-[ "$(grep -c "retrying worklist" "$LOG")" = "1" ] && [ "$(calls)" = "2" ] && grep -q "sent failure notice" "$LOG" \
+[ "$(grep -c "retrying worklist" "$LOG")" = "1" ] && [ "$(calls)" = "2" ] && grep -q "the failure notice couldn't be sent" "$LOG" \
   && ok "retry: only one retry; a second failure sends the failure notice" || bad "second failure ($(calls) calls)"
 fresh; rm -f "$S/flaky-count" "$BRIEF"; FAKE_FLAKY=2 run morning
 grep -q "retrying morning" "$LOG" && grep -q "degraded brief written" "$LOG" \
@@ -520,7 +521,7 @@ printf 'OUTLOOK_CHECK="off"\n' > "$M/config"
 mv "$KIT/.install/shared/bin/kit-wrap" "$S/kit-wrap.saved"
 printf 'raise SystemExit(4)\n' > "$KIT/.install/shared/bin/kit-wrap"
 fresh; run eod
-grep -q "end eod rc=4" "$LOG" && grep -q "sent failure notice" "$LOG" && ok "eod: a failed wrap is logged and noticed" || bad "eod failure"
+grep -q "end eod rc=4" "$LOG" && grep -q "the failure notice couldn't be sent" "$LOG" && ok "eod: a failed wrap is logged and noticed" || bad "eod failure"
 mv "$S/kit-wrap.saved" "$KIT/.install/shared/bin/kit-wrap"
 grep -q '<integer>5</integer><key>Hour</key><integer>15</integer>' "$HERE/platform/mac/morning/com.USER.kit.eod.plist.template" \
   && ok "eod: Friday's wrap is at 15:30 in the job template" || bad "eod Friday time"

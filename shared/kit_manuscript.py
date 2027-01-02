@@ -243,7 +243,7 @@ def number_of(text):
         return n + SMALL.index(ws[1]) if len(ws) > 1 and ws[1] in SMALL[1:10] else n
     if ws[0] in SMALL:
         return SMALL.index(ws[0])
-    return ORDINALS.get(ws[0]) or roman(ws[0])
+    return ORDINALS[ws[0]] if ws[0] in ORDINALS else roman(ws[0])
 
 
 def section_of(label, toc):

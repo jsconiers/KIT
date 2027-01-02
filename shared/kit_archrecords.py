@@ -412,6 +412,7 @@ def cmd_unreviewed(argv):
         if REVIEW.search(title) and not str(ev.get("my_response") or "").lower().startswith("declin"):
             booked.append((str(ev.get("start") or "")[:10], title.lower()))
     out, projects = [], data.get("projects") or {}
+    in_names = lambda w: sum(1 for p in projects.values() if w in re.findall(r"[a-z0-9]{4,}", ((p or {}).get("name") or "").lower()))  # noqa: E731
     for k, kdate in (data.get("key_dates") or {}).items():
         d = kd.parse_date(kdate.get("date") or "")
         if kdate.get("done") or not d or not t <= d <= t + dt.timedelta(days=days) or not NEEDS_REVIEW.search(kdate.get("name") or ""):
@@ -419,6 +420,7 @@ def cmd_unreviewed(argv):
         pid = kdate.get("project") or k.split("/")[0]
         name = (projects.get(pid) or {}).get("name") or pid
         words = [w for w in re.findall(r"[a-z0-9]{4,}", name.lower()) if w not in ("project", "program", "programme", "phase", "release")]
+        words = [w for w in words if in_names(w) < 2] or words                  # "Data Migration design review" isn't Data Platform's (1.10.2)
         short = [] if words else re.findall(r"[a-z0-9]+", name.lower())          # "HR" or "CRM 2" has no longer word to look for (1.10)
         if not any(day <= d.isoformat() and (any(w in title for w in words) or short and set(short) <= set(re.findall(r"[a-z0-9]+", title))) for day, title in booked):
             out.append((d, name, kdate.get("name") or ""))

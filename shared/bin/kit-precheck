@@ -105,6 +105,9 @@ def checks(project, draft, kind, ia):
     return out
 
 
+UNREAD = r"(?:(?:can't|couldn't|cannot) (?:be )?read|isn't a whole file|(?:it|a part of it) is damaged)"
+
+
 def precheck(project, draft, kind, ia):
     rows = []
     for name, cmd, weight, args, skip in checks(project, draft, kind, ia):
@@ -115,7 +118,8 @@ def precheck(project, draft, kind, ia):
         # A check that applies but couldn't run (it timed out, or isn't installed) is "unavailable", not skipped
         # (1.8.40): a blocking one leaves the draft not ready, since nothing checked it.
         # So is one whose template or draft can't be read (kit-templatecheck's exit 4, 1.8.45).
-        if code is None or (code == 4 and cmd == "kit-templatecheck"):
+        # And one that says itself it couldn't read the draft or facts.md (1.10.2).
+        if code is None or (code == 4 and cmd == "kit-templatecheck") or (code and re.search(rf"(?m)^{cmd}: .*{UNREAD}", out)):
             rows.append({"check": name, "command": cmd, "result": "unavailable",
                          "detail": out if code is None else first(out) or f"{cmd} exit {code}",
                          "blocking": weight != "note"})

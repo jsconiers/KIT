@@ -41,7 +41,6 @@ def _open(rows):
 
 def bursts(db, now, days=7, each=6):
     since = now - dt.timedelta(days=days)
-    skew = now - dt.datetime.fromtimestamp(now.timestamp(), dt.timezone.utc).replace(tzinfo=None)      # Messages keeps UTC
     con = sqlite3.connect(f"file:{pathlib.Path(db).as_posix()}?mode=ro", uri=True, timeout=10)
     try:
         chats = con.execute("SELECT c.ROWID, (SELECT COUNT(*) FROM chat_handle_join h WHERE h.chat_id = c.ROWID), "
@@ -56,7 +55,7 @@ def bursts(db, now, days=7, each=6):
             for cid, _w in theirs:
                 for rid, mine, at, text, blob, kind in con.execute("SELECT m.ROWID, m.is_from_me, m.date, m.text, m.attributedBody, m.associated_message_type FROM message m "
                                                                    "JOIN chat_message_join j ON j.message_id = m.ROWID WHERE j.chat_id = ? ORDER BY m.date DESC LIMIT 2000", (cid,)):
-                    t = ku.when(at) + skew
+                    t = ku.when(at).replace(tzinfo=dt.timezone.utc).astimezone().replace(tzinfo=None)      # Messages keeps UTC: by that day's own clock (1.10.2)
                     if not kind and since <= t <= now:                      # a tap on a text isn't a text
                         rows[rid] = (bool(mine), t, ku.body(text, blob).strip())
             rows = sorted(rows.values(), key=lambda r: r[1])

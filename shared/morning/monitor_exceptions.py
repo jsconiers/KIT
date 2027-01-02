@@ -14,7 +14,7 @@ but never closed):
   review    the review is overdue: last reviewed (else granted) plus the review frequency is before
             today. Brief line and dashboard only.
 Read-only: it never edits the register, requests a renewal, or contacts anyone. No register, or no
-library root, means nothing to report. MONITOR_EXCEPTIONS="off" turns it off.
+library root, means nothing to report; a register whose table can't be read is said, and the open alerts stay. MONITOR_EXCEPTIONS="off" turns it off.
 """
 import argparse
 import datetime as dt
@@ -34,7 +34,10 @@ def problems(kit, cfg=None, now=None, deadline=None):
     path = kc.exception_register(kit)
     if not path or not path.exists():
         return {}
-    _, _, recs = kc.load_exceptions(path)
+    _, found, recs = kc.load_exceptions(path)
+    if found is None:                        # a register whose table can't be read isn't one with nothing due (1.10.2)
+        print(f"run_alerts: exceptions check skipped ({path} has no table with ID and Expiry columns); open alerts left as they were", file=sys.stderr)
+        return None
     out = {}
     for kind, r, n, d in kc.exception_due(recs, now.date(), int(days)):
         what = f"{r['id']} ({r['policy'][:60]}; {r['system'][:40]})"
@@ -57,7 +60,7 @@ def main(argv):
     ap = argparse.ArgumentParser(prog="monitor_exceptions.py")
     ap.add_argument("--kit", default=os.environ.get("KIT_DIR", os.path.expanduser("~/Claude/Agents/kit")))
     a = ap.parse_args(argv)
-    for key, p in sorted(problems(a.kit).items()):
+    for key, p in sorted((problems(a.kit) or {}).items()):
         print(f"{key}: {p['reason']}")
     return 0
 
