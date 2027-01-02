@@ -5,7 +5,7 @@ What changed in each Kit release. The installed version is in
 morning brief summarizes the new entries once. Format: [Keep a Changelog](https://keepachangelog.com),
 versions follow [semantic versioning](https://semver.org).
 
-## [Unreleased]
+## [1.10.2] - 2027-01-02
 
 New commands for the house, the car, meetings, suppliers, and trading reviews, tables that fit the screen, and the largest round of repairs so far: two reviews by
 other models read all of Kit's code, each finding was checked before anything changed, and the ones that were real are fixed.
